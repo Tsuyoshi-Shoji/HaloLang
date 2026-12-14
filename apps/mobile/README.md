@@ -1,0 +1,126 @@
+# HaloLang モバイルアプリ
+
+## 初回起動フロー
+
+```powershell
+flutter run
+```
+
+通常の `lib\main.dart` は、スプラッシュ → チュートリアル4ページ → 規約同意 → 初期設定 → ホームを表示する。
+完了状態は端末へ保存し、再起動時は最初の未完了ステップから再開する。読み込み・保存に失敗した場合は先へ進まず、再試行を案内する。
+状態管理は Bloc / Cubit、DI は get_it。表示名と設定は端末内のアプリ DB（drift）に保存し、ネットワーク送信や起動時の権限要求は行わない。
+
+- `assets\legal\` の4言語の規約・プライバシー説明は未承認の開発草案。旧版に同意済みでも再同意が必要。本体の release 起動は同梱版と正式承認版が一致しない限り、理由だけを表示し認証・購入等を開始しない。公開前に運営者、公開 URL、問い合わせ・アプリ外削除窓口、保持・削除期間、外部処理・未成年者向け条件を確定し、全言語の法務承認を得る。承認済みの文書に差し替え、新しい `currentLegalVersion` とその `approvedLegalVersion` を記録する。
+- 利用者アカウントはない。API は匿名端末 ID と短期トークン（App Attest / Play Integrity で端末を確認して発行）で呼び出し、外部 AI によるチャット処理とストア購入の検証を行う。会話履歴はサーバーに保存せず、端末から送る。接続・利用権が未確認の状態を無料または購入済みとみなさない。通話は機能提供後、音声処理への本人同意とマイクの許可を別途必要とする。
+
+### 端末内のデータ保存
+
+| 保存先 | 内容 | 暗号化 | バックアップ |
+|---|---|---|---|
+| 会話 DB（`conversations.sqlite`） | 会話・メッセージ・フィードバック | SQLCipher。鍵は端末限定のセキュアストレージ | 対象外（Android は `noBackupFilesDir`、iOS は Application Support/no_backup に除外属性） |
+| アプリ DB（`app.sqlite`） | プロフィール・設定・同意記録・学習記録 | なし（鍵の復元方式が未確定のため初版は平文） | 対象 |
+| セキュアストレージ | 会話 DB の鍵、匿名端末 ID、App Attest の鍵 ID | OS の Keychain / Keystore | 対象外（Android は sharedpref を除外、iOS は this_device） |
+
+- 会話は最終更新から90日、学習記録は最終利用から1年を超えると、起動時と日付が変わった後の復帰時に自動削除する。
+- SQLCipher が使えない場合、会話 DB は開かず平文で保存しない（その起動中の会話はメモリのみ）。
+- 旧版でセキュアストレージに保存していた設定・プロフィールは、初回起動時にアプリ DB へ移して旧領域から削除する。
+- Android の端末 ID は Block Store（クラウドバックアップなし）に保存し、使えない場合はセキュアストレージを使う。Keychain はアンインストール後も残ることがあり、再インストールをデータ削除として扱わない。
+
+### API 接続設定
+
+`--dart-define=API_BASE_URL=<HTTPSのAPI接続先>` を指定したときだけ、Android / iOS で API を使う（未指定ならチャットは利用不可表示）。Android では `--dart-define=PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER=<Google Cloud プロジェクト番号>` も指定する（秘密情報ではない）。iOS の App Attest は Debug で development、Release / Profile で production 環境を使う。debug ビルドで接続先が `localhost` / `127.0.0.1` / `10.0.2.2` の場合だけ、端末証明の代わりにローカル開発用の証明を送り、`--dart-define=API_LOCAL_CA_BASE64=<ローカル CA の DER の base64>` で自己署名 CA を信頼できる。release ではローカル接続先を使わない。
+- iOS の「同意しない」は強制終了せず、未同意のままアプリを閉じるよう案内する。Android はアプリを閉じる。
+
+## 通話の検証状況
+
+現行設計は端末内の音声認識・合成とテキスト通話 API を使用する。通話 API は端末トークン方式への作り直し中のため、現在は通話を利用不可として表示する。旧 WebRTC・音声中継の設定では通話や販売を有効にしない。Android デバッグ検証には、承認済みの署名付きモデル一式、検証 API の設定、利用権と原価保護の設定が必要。モデルは未同梱であり、実音声や認証済み結合は未確認。詳細と公開前の条件は `docs/architecture/016_on_device_voice_implementation.md` を参照。
+
+iOS の Swift Package 版 `permission_handler_apple` は、Flutter プロジェクトからのビルドでは `Info.plist` のマイク用途説明を検出して権限を有効にする。Xcode.app から直接ビルドする場合は自動検出できないため、Xcode の起動前に `launchctl setenv PERMISSION_HANDLER_INFO_PLIST` で `ios/Runner/Info.plist` の絶対パスを設定し、パッケージ設定を再評価する。未設定ではマイク権限が無効として扱われる場合がある。iOS 実機では未検証。
+
+### Android 実音声の検証手順（前提未充足）
+
+1. Android 実機またはエミュレーターと Flutter / Android SDK を準備し、SDK ライセンスは利用者本人が確認・同意する。インストール先に同じアプリ ID の既存アプリがある場合はデータを上書きしないよう事前に保護する。
+2. Silero VAD、Whisper base、英中用 Kokoro、日韓用 Supertonic の実モデル・辞書・話者データについて、配布元、変換物、ライセンスと再配布権を確認する。`lib\features\calling\data\selected_sherpa_models.dart` の固定ファイル一覧と必要な補助データの整合、全言語・声の話者設定、容量、実機品質は未検証。必要に応じて実装を確定するまで配布しない。
+3. 承認済みモデルを `assets\voice_models\` の対応ディレクトリに配置し、ファイルサイズ・SHA-256・言語・話者等を記載した `manifest.json` と、その元バイト列への Ed25519 署名 `manifest.sig` を同ディレクトリに用意する。署名は信頼できる管理環境で行い、秘密鍵をアプリやリポジトリに入れない。検証公開鍵は信頼済みの値をビルド担当者が指定する。配置手順と未完了事項は `docs\architecture\016_on_device_voice_implementation.md` を参照。
+4. 別途承認された検証環境で API の接続先、利用権と原価保護を準備する。AWS の設定・デプロイはこの手順では行わない。暫定原価係数は商用に使わない。検証には外部 AI の処理・費用が発生し、拒否や中断でも推定枠を消費しうる。
+5. `apps\mobile` から次を実行する。値は運用担当者から取得した公開設定に置き換える。`ENABLE_COMMERCIAL_CALLS` は指定しない。URL・公開鍵・プロジェクト番号は秘密情報ではないが、認証トークン、パスワード、プロバイダーキー、署名秘密鍵を `--dart-define` に渡さない。
+
+```powershell
+flutter run -d "<AndroidデバイスID>" --debug `
+  "--dart-define=ENABLE_ON_DEVICE_VALIDATION_CALLS=true" `
+  "--dart-define=API_BASE_URL=<HTTPSのAPI接続先>" `
+  "--dart-define=PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER=<プロジェクト番号>" `
+  "--dart-define=VOICE_MODEL_VERIFY_PUBLIC_KEY_BASE64=<信頼済みEd25519公開鍵>" `
+  "--dart-define=VOICE_MODEL_APP_BUILD=1"
+```
+
+6. 初期設定後に通話を選び、説明を確認し同意してマイクを許可する。発話・応答、割り込み、ミュート、終了、権限拒否、バックグラウンド移行を確認する。接続・認識・検査・終了に失敗した場合は通話を成功とみなさない。ログに会話・音声・認証情報を出さない。
+
+VAD の無音待ちは暫定400ms、再生後のエコー防止期間は暫定400ms。発話途中の誤送信・自己応答による余分な生成や費用が増えないか、4言語と騒音・出力先の条件を含む実機で検証する。
+
+Android の録音では通話向け音声入力を要求する。iOS の音声処理と Android のノイズ抑制・エコーキャンセルも要求するが、有効性は端末依存であり、テレビの声と本人の声を区別できるとは限らない。認識中に別の発話が始まっても、リセットや通話終了がなければ先の認識結果を破棄しない。
+
+デバッグ起動時に `--dart-define=VOICE_EXPERIMENTAL_ADAPTIVE_GATE=true` を指定すると、直近の音量に応じて小さな音を抑制してから VAD に渡す。本人とテレビの話者識別ではなく、小声や語尾が失われる可能性があるため、実機で誤検出・取りこぼし・遅延を評価する検証専用設定とする。未指定時とリリースでは無効。
+
+応答待ち中はマイク音声を認識に渡さず、遅延した発話イベントでも生成を中断しない。応答受信後に認識状態をリセットするため、待機中の発話は送信されない。ミュートや通話終了は引き続き即座に処理する。
+
+デバッグ起動時に `--dart-define=VOICE_EXPERIMENTAL_BARGE_IN=true` を指定すると、端末のエコーキャンセルを使い、AI 音声の再生中も発話を検知して割り込める。端末のエコーキャンセルが不十分な場合は AI 音声を誤認識し、意図しないリクエストや費用が発生し得るため、指定は管理された検証時に限る。未指定時とリリースでは再生中の認識を抑止する。実機での効果・安全性は未検証。
+
+現時点ではプレースホルダーのみのため、このコマンドだけでは通話は動作しない。検証 API・モデル・デバイスの実結合が完了するまで商用通話と販売は無効のままにする。
+
+## 画面モック
+
+スプラッシュからホームまでのレイアウト・背景・イラスト・フォームは通常起動版と共通化している。
+モックでは操作の見た目だけを再現し、通常版では同じ表示部品へ保存処理と起動分岐を接続する。
+`test\app\mock\mock_design_parity_test.dart` で画面の描画・配置の一致を確認する（規約本文、エラー、有料項目の利用権表示は実際の状態に従う）。
+
+このディレクトリで実行する。Windows では Chrome で確認できる。
+
+```powershell
+flutter pub get
+flutter gen-l10n
+flutter run -d chrome -t lib\main_mock.dart
+```
+
+Android 実機・エミュレーターでは `-d chrome` を対象デバイスに置き換える。
+画面モックは通常起動とは独立している。
+
+- 上部の「画面一覧」アイコンから、スプラッシュ、チュートリアル、初期設定、ホーム、チャット、通話、設定と各詳細、振り返り、エラーを直接開ける。
+- 上部の翻訳アイコンで UI 表示言語を日本語・英語・簡体字中国語・韓国語に切り替えられる。会話サンプルの学習言語とは独立している。
+- 配色・レイアウトは `docs/feature` の画面イメージ、表示項目・文言は最新の画面仕様書に従う。画像に残る生年月日・職業・チャットの添付ボタンは表示しない。
+- ナビゲーション、入力、選択、スイッチのみ操作できる。通信、永続保存、AI生成、認証、課金、削除、録音・撮影は行わない。
+- スプラッシュは外観を確認できるよう静止表示する。画面一覧から次の画面を開く。
+- 料金・通話分数、法務文書、プロフィール、会話、評価は明示されたサンプル。正式な販売条件や法務文書ではない。
+- `app_zh.arb` は Flutter の生成ツールが必要とする中国語の基底ファイル。モックの簡体字表示は `zh-Hans` を使い、繁体字ロケールには英語でフォールバックする。
+
+## Android のリリース署名
+
+Google Play App Signing に登録したアップロード鍵を、承認済みの秘密管理からビルド環境へ渡す。デバッグビルドには設定不要。リリースビルドは設定が不足している場合や、既定のデバッグキーストアまたは `androiddebugkey` エイリアスが指定された場合に失敗する。
+
+| 環境変数 | 値 |
+|---|---|
+| `HALOLANG_ANDROID_KEYSTORE` | キーストアのパス（絶対パスを推奨。相対パスは `android\` 基準） |
+| `HALOLANG_ANDROID_STORE_PASSWORD` | キーストアのパスワード |
+| `HALOLANG_ANDROID_KEY_ALIAS` | アップロード鍵のエイリアス |
+| `HALOLANG_ANDROID_KEY_PASSWORD` | アップロード鍵のパスワード |
+
+鍵とパスワードはコミットせず、シンボルはリポジトリ外に保管する。環境変数を設定したシェルで、`apps\mobile` から次を実行する。
+
+```powershell
+flutter build appbundle --release --obfuscate --split-debug-info="<リポジトリ外のシンボル保存先>"
+```
+
+## 確認コマンド
+
+```powershell
+dart format .
+flutter analyze
+flutter test
+flutter test integration_test\startup_flow_test.dart -d <device-id>  # iOS / Android 実機またはエミュレーター
+flutter test integration_test\call_audio_device_test.dart -d <device-id>  # マイク権限が必要
+flutter build web -t lib\main_mock.dart
+```
+
+初回設定の統合テストは専用のセキュアストレージ領域を使い、終了時にその領域だけを削除する。音声の統合テストはマイク入力を受信して破棄し、合成音を再生する。音声を保存・外部送信しない。
+
+**Android 実機に既存アプリがある場合、同じアプリ ID で統合テストを実行しない。** Flutter はテスト終了時にアプリをアンインストールし、データも消えることがある。隔離コピーでは `applicationId` だけでなく Flutter が参照する `namespace` も別の ID に変更し、既存の `MainActivity` は完全修飾名で指定する。APK のパッケージ名と実機の既存アプリ ID を確認し、`--no-uninstall` も指定する。

@@ -1,0 +1,29 @@
+Specified Commercial Transactions Act disclosure (development-5 / unapproved draft)
+Planned version: 1.0. Effective date: HaloLang's first public release.
+Japanese is the controlling text; translations into other languages are for reference. If translations differ, the Japanese text controls.
+
+Seller: The legally approved public name is pending review.
+Person responsible for operations: The legally approved public name is pending review.
+Address and telephone: The legally reviewed disclosure method and details must be added before publication. They are not finalized.
+Contact: A monitored Google Workspace business mailbox must be configured. The address is not configured.
+
+Planned prices (tax included, monthly; final sale prices are not confirmed)
+- Standard: JPY 1,480
+- Premium: JPY 2,680
+If subscriptions are sold, the price shown by the App Store or Google Play at purchase controls the charge. Store product prices must be checked before sales begin.
+
+Product and delivery: A monthly HaloLang subscription. Access begins after the store confirms the purchase and the server verifies the entitlement. Sales will remain closed until voice calling has passed implementation, safety, and cost validation.
+
+Free trial: Whether a trial is offered and its duration have not been decided. Trial terms will not be displayed until confirmed in the store products.
+
+Usage allowance: Standard is planned as chat-only. Premium calls are planned to allow up to 30 minutes per day and 930 minutes per month, with daily reset at 00:00 Japan time and no rollover. Final terms will be confirmed before release.
+
+Payment method and timing: The payment method registered with the App Store or Google Play is charged by the store at purchase and each renewal. Review the price, trial end date, and renewal cycle shown by the store.
+
+Cancellation: Cancel in the subscription settings of the store where you purchased. Access continues until the expiration date reported by the store. Deleting your account or uninstalling the app does not cancel the subscription.
+
+Refunds: Submit refund requests through the store where you purchased and follow its applicable process and rules. This disclosure does not limit rights provided by law.
+
+Additional costs: Network and carrier charges are subject to your provider agreement. There are no additional in-app charges beyond those shown at purchase.
+
+The seller details, address, telephone, store products, and refund terms must be finalized through legal review and checked against Store Console before publication. Do not use this draft for sales or public release.

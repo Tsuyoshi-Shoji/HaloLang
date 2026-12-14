@@ -1,0 +1,89 @@
+name: Legal site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/legal-site/**'
+      - 'apps/mobile/assets/legal/**'
+      - 'apps/mobile/lib/features/terms/domain/legal_documents.dart'
+      - '.github/workflows/legal-site.yml'
+  pull_request:
+    paths:
+      - 'apps/legal-site/**'
+      - 'apps/mobile/assets/legal/**'
+      - 'apps/mobile/lib/features/terms/domain/legal_documents.dart'
+      - '.github/workflows/legal-site.yml'
+  workflow_dispatch:
+    inputs:
+      publish_approved:
+        description: 法務承認・公開窓口・Cognito再認証付き削除フォームの運用確認が完了した場合のみ有効にする
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: legal-site-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Test static site generator
+        run: node --test apps/legal-site/test/build.node.mjs
+      - name: Build draft preview
+        run: node apps/legal-site/scripts/build.mjs --mode preview --out-dir "$RUNNER_TEMP/halolang-legal-site-preview"
+
+  deploy:
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' &&
+        inputs.publish_approved == true &&
+        github.ref == 'refs/heads/main' &&
+        vars.LEGAL_SITE_APPROVED == 'true' &&
+        vars.ACCOUNT_DELETION_VERIFIED == 'true' &&
+        vars.ACCOUNT_DELETION_URL != '' &&
+        vars.APPROVED_LEGAL_VERSION != '' &&
+        vars.SUPPORT_EMAIL != ''
+      }}
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Build approved production site
+        env:
+          APPROVED_LEGAL_VERSION: ${{ vars.APPROVED_LEGAL_VERSION }}
+          ACCOUNT_DELETION_URL: ${{ vars.ACCOUNT_DELETION_URL }}
+          SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
+        run: node apps/legal-site/scripts/build.mjs --mode production --out-dir apps/legal-site/_site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/legal-site/_site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

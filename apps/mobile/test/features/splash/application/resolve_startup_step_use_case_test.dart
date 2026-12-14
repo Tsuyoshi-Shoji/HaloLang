@@ -1,0 +1,120 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:halolang/core/errors/result.dart';
+import 'package:halolang/core/models/learning_preferences.dart';
+import 'package:halolang/core/models/profile.dart';
+import 'package:halolang/features/setting/domain/profile_repository.dart';
+import 'package:halolang/features/splash/application/resolve_startup_step_use_case.dart';
+import 'package:halolang/features/splash/domain/startup_repository.dart';
+import 'package:halolang/features/terms/domain/legal_documents.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _StartupRepository extends Mock implements StartupRepository {}
+
+class _ProfileRepository extends Mock implements ProfileRepository {}
+
+void main() {
+  late _StartupRepository startup;
+  late _ProfileRepository profiles;
+  late ResolveStartupStepUseCase resolve;
+  const profile = (
+    displayName: 'テスト',
+    learningLanguage: LearningLanguage.en,
+    conversationMode: ConversationMode.daily,
+    occupation: null,
+    birthDate: null,
+  );
+
+  setUp(() {
+    startup = _StartupRepository();
+    profiles = _ProfileRepository();
+    resolve = ResolveStartupStepUseCase(startup, profiles);
+  });
+
+  for (final tutorialCompleted in [false, true]) {
+    for (final version in [null, 'old-version', currentLegalVersion]) {
+      for (final profileCompleted in [false, true]) {
+        test(
+          '完了状態が($tutorialCompleted, $version, $profileCompleted)のとき、最初の未完了へ進む',
+          () async {
+            when(
+              startup.loadTutorialCompleted,
+            ).thenAnswer((_) async => Success(tutorialCompleted));
+            when(
+              startup.loadAcceptedLegalVersion,
+            ).thenAnswer((_) async => Success(version));
+            when(profiles.load).thenAnswer(
+              (_) async => Success(profileCompleted ? profile : null),
+            );
+            final expected = !tutorialCompleted
+                ? StartupStep.tutorial
+                : version != currentLegalVersion
+                ? StartupStep.terms
+                : !profileCompleted
+                ? StartupStep.initialSettings
+                : StartupStep.home;
+            expect((await resolve() as Success<StartupStep>).value, expected);
+            verify(startup.loadTutorialCompleted).called(1);
+            if (!tutorialCompleted) {
+              verifyNever(startup.loadAcceptedLegalVersion);
+              verifyNever(profiles.load);
+            } else {
+              verify(startup.loadAcceptedLegalVersion).called(1);
+              if (version != currentLegalVersion) {
+                verifyNever(profiles.load);
+              } else {
+                verify(profiles.load).called(1);
+              }
+            }
+          },
+        );
+      }
+    }
+  }
+
+  test('チュートリアル読み込み失敗のとき、後続を読まず失敗を返す', () async {
+    when(
+      startup.loadTutorialCompleted,
+    ).thenAnswer((_) async => const Failure<bool>(FailureKind.storage));
+    expect((await resolve() as Failure<StartupStep>).kind, FailureKind.storage);
+    verifyNever(startup.loadAcceptedLegalVersion);
+    verifyNever(profiles.load);
+  });
+
+  test('development-3 に同意済みでも、新しい文書に同意するまで先へ進めない', () async {
+    when(
+      startup.loadTutorialCompleted,
+    ).thenAnswer((_) async => const Success(true));
+    when(
+      startup.loadAcceptedLegalVersion,
+    ).thenAnswer((_) async => const Success('development-3'));
+    expect((await resolve() as Success<StartupStep>).value, StartupStep.terms);
+    verifyNever(profiles.load);
+  });
+
+  test('同意読み込み失敗のとき、プロフィールを読まず失敗を返す', () async {
+    when(
+      startup.loadTutorialCompleted,
+    ).thenAnswer((_) async => const Success(true));
+    when(
+      startup.loadAcceptedLegalVersion,
+    ).thenAnswer((_) async => const Failure<String?>(FailureKind.storage));
+    expect((await resolve() as Failure<StartupStep>).kind, FailureKind.storage);
+    verifyNever(profiles.load);
+  });
+
+  test('完了済みプロフィールが破損したとき、初期設定やホームへ進まない', () async {
+    when(
+      startup.loadTutorialCompleted,
+    ).thenAnswer((_) async => const Success(true));
+    when(
+      startup.loadAcceptedLegalVersion,
+    ).thenAnswer((_) async => const Success(currentLegalVersion));
+    when(
+      profiles.load,
+    ).thenAnswer((_) async => const Failure<Profile?>(FailureKind.corruptData));
+    expect(
+      (await resolve() as Failure<StartupStep>).kind,
+      FailureKind.corruptData,
+    );
+  });
+}

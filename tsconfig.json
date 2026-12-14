@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "eslint.config.mjs",
+    "services/api/src/**/*.ts",
+    "services/api/scripts/webrtc-probe.ts",
+    "services/api/scripts/qwen-poc.ts",
+    "services/api/scripts/qwen-transcription-poc.ts",
+    "services/api/scripts/qwen-validation-relay.ts",
+    "services/api/tests/**/*.ts",
+    "infrastructure/cdk/**/*.ts",
+    "packages/**/*.ts"
+  ],
+  "exclude": ["node_modules", "**/cdk.out"]
+}

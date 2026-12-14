@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "프로필 사진을 촬영하기 위해 카메라를 사용합니다.";
+"NSPhotoLibraryUsageDescription" = "프로필 사진을 선택하기 위해 사진을 사용합니다.";
+"NSMicrophoneUsageDescription" = "AI와 음성 통화를 하기 위해 마이크를 사용합니다.";

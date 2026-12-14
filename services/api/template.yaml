@@ -1,0 +1,450 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: HaloLang 商用チャット API
+
+Parameters:
+  OpenAiSecretArn:
+    Type: String
+  OpenAiSecretRevision:
+    Type: String
+    Default: 'initial'
+  IdempotencySecretArn:
+    Type: String
+  DeviceTokenSecretArn:
+    Type: String
+    Description: 匿名端末アクセストークン（HS256）の署名鍵（32バイト以上のプレーンテキスト）を持つ Secrets Manager の ARN
+  AppleAppId:
+    Type: String
+    Default: ''
+    Description: App Attest の検証に使う TeamID.BundleID。空なら iOS の端末認証を無効にする
+    AllowedPattern: '|[A-Z0-9]{10}\.[A-Za-z0-9.-]+'
+  AppleAppAttestEnvironment:
+    Type: String
+    Default: 'production'
+    AllowedValues: ['production', 'development']
+  GooglePlayPackageName:
+    Type: String
+    Default: ''
+    Description: Play Integrity の検証に使う Android パッケージ名。空なら Android の端末認証を無効にする
+  PlayIntegritySecretArn:
+    Type: String
+    Default: ''
+    Description: Play Integrity API 用サービスアカウント JSON を持つ Secrets Manager の ARN（GooglePlayPackageName 指定時は必須）
+  PlayIntegrityCertDigests:
+    Type: String
+    Default: ''
+    Description: 許可するアプリ署名証明書の SHA-256 ダイジェスト（カンマ区切り。任意）
+  CalibratedFreeChatCost:
+    Type: String
+    Default: 'disabled'
+    AllowedPattern: 'disabled|[A-Za-z0-9._-]+:[1-9][0-9]*:[1-9][0-9]*:(0|[1-9][0-9]*)'
+  CalibratedCallCost:
+    Type: String
+    Default: 'disabled'
+    AllowedPattern: 'disabled|[A-Za-z0-9._-]+:[1-9][0-9]*:[1-9][0-9]*:(0|[1-9][0-9]*)'
+  ValidationUnlimitedChatSubject:
+    Type: String
+    Default: ''
+    AllowedPattern: '|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+  EnableCallTimingDiagnostics:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  EnableCallLowReasoningExperiment:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  StoreBillingSecretArn:
+    Type: String
+    Default: ''
+  FeedbackDailyLimit:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 100
+
+Conditions:
+  HasStoreBilling: !Not [!Equals [!Ref StoreBillingSecretArn, '']]
+  HasAppleAppAttest: !Not [!Equals [!Ref AppleAppId, '']]
+  HasPlayIntegrity: !Not [!Equals [!Ref GooglePlayPackageName, '']]
+  HasPlayIntegrityCertDigests: !And
+    - !Condition HasPlayIntegrity
+    - !Not [!Equals [!Ref PlayIntegrityCertDigests, '']]
+  HasValidationUnlimitedChatSubject: !And
+    - !Equals [!Ref 'AWS::StackName', 'halolang-validation-api']
+    - !Not [!Equals [!Ref ValidationUnlimitedChatSubject, '']]
+  HasCallTimingDiagnostics: !And
+    - !Equals [!Ref 'AWS::StackName', 'halolang-validation-api']
+    - !Equals [!Ref EnableCallTimingDiagnostics, 'true']
+  HasCallLowReasoningExperiment: !And
+    - !Equals [!Ref 'AWS::StackName', 'halolang-validation-api']
+    - !Equals [!Ref EnableCallLowReasoningExperiment, 'true']
+
+Rules:
+  # Lambda は端末証明の検証器が1つもないと起動しないため、デプロイ前に拒否する。
+  DeviceAttestationConfigured:
+    Assertions:
+      - Assert: !Or
+          - !Not [!Equals [!Ref AppleAppId, '']]
+          - !Not [!Equals [!Ref GooglePlayPackageName, '']]
+        AssertDescription: AppleAppId と GooglePlayPackageName の少なくとも一方を指定してください。
+  PlayIntegritySecretRequired:
+    RuleCondition: !Not [!Equals [!Ref GooglePlayPackageName, '']]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref PlayIntegritySecretArn, '']]
+        AssertDescription: GooglePlayPackageName を指定する場合は PlayIntegritySecretArn も指定してください。
+
+Resources:
+  ChatStateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+        - AttributeName: workQueue
+          AttributeType: S
+        - AttributeName: workOrder
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttlAt
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+      GlobalSecondaryIndexes:
+        - IndexName: OperationsQueue
+          KeySchema:
+            - AttributeName: workQueue
+              KeyType: HASH
+            - AttributeName: workOrder
+              KeyType: RANGE
+          Projection:
+            ProjectionType: INCLUDE
+            NonKeyAttributes: [reportId, requestId, reason, createdAt, ttlAt]
+
+  ChatApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ChatApiLogGroup
+    Properties:
+      CodeUri: dist
+      FunctionName: !Sub '${AWS::StackName}-chat-api'
+      Handler: lambda.handler
+      Runtime: nodejs24.x
+      MemorySize: 1024
+      Timeout: 75
+      Environment:
+        Variables:
+          CHAT_ENV: production
+          AI_PROVIDER_MODE: openai
+          DYNAMODB_TABLE: !Ref ChatStateTable
+          DEVICE_TOKEN_SECRET: !Sub '{{resolve:secretsmanager:${DeviceTokenSecretArn}:SecretString}}'
+          APPLE_APP_ID: !If [HasAppleAppAttest, !Ref AppleAppId, !Ref 'AWS::NoValue']
+          APPLE_APP_ATTEST_ENVIRONMENT: !If [HasAppleAppAttest, !Ref AppleAppAttestEnvironment, !Ref 'AWS::NoValue']
+          GOOGLE_PLAY_PACKAGE_NAME: !If [HasPlayIntegrity, !Ref GooglePlayPackageName, !Ref 'AWS::NoValue']
+          PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON: !If [HasPlayIntegrity, !Sub '{{resolve:secretsmanager:${PlayIntegritySecretArn}:SecretString}}', !Ref 'AWS::NoValue']
+          PLAY_INTEGRITY_CERT_DIGESTS: !If [HasPlayIntegrityCertDigests, !Ref PlayIntegrityCertDigests, !Ref 'AWS::NoValue']
+          CALIBRATED_FREE_CHAT_COST: !Ref CalibratedFreeChatCost
+          CALIBRATED_CALL_COST: !Ref CalibratedCallCost
+          VALIDATION_UNLIMITED_CHAT_SUBJECT: !If [HasValidationUnlimitedChatSubject, !Ref ValidationUnlimitedChatSubject, !Ref 'AWS::NoValue']
+          CALL_TIMING_DIAGNOSTICS: !If [HasCallTimingDiagnostics, 'true', !Ref 'AWS::NoValue']
+          CALL_LOW_REASONING_EXPERIMENT: !If [HasCallLowReasoningExperiment, 'true', !Ref 'AWS::NoValue']
+          STORE_BILLING_SECRET: !If [HasStoreBilling, !Sub '{{resolve:secretsmanager:${StoreBillingSecretArn}:SecretString}}', !Ref 'AWS::NoValue']
+          FEEDBACK_DAILY_LIMIT: !Ref FeedbackDailyLimit
+          OPENAI_API_KEY: !Sub '{{resolve:secretsmanager:${OpenAiSecretArn}:SecretString}}'
+          OPENAI_SECRET_REVISION: !Ref OpenAiSecretRevision
+          IDEMPOTENCY_HMAC_SECRET: !Sub '{{resolve:secretsmanager:${IdempotencySecretArn}:SecretString}}'
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+                - dynamodb:Query
+                - dynamodb:BatchWriteItem
+                - dynamodb:ConditionCheckItem
+              Resource: !GetAtt ChatStateTable.Arn
+
+  ChatApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-chat-api'
+      RetentionInDays: 14
+
+  ChatGateway:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: api
+      EndpointConfiguration: REGIONAL
+      FailOnWarnings: true
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          DataTraceEnabled: false
+          MetricsEnabled: true
+          ThrottlingRateLimit: 10
+          ThrottlingBurstLimit: 20
+      DefinitionBody:
+        openapi: '3.0.1'
+        info:
+          title: !Sub '${AWS::StackName}-chat'
+          version: '1.0'
+        paths:
+          # 匿名端末認証。API Gateway では認証せず、Lambda がチャレンジと端末証明を検証する。
+          /v1/device/challenges:
+            post:
+              responses:
+                '200': { description: チャレンジ発行 }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/device/tokens:
+            post:
+              responses:
+                '200': { description: 匿名端末アクセストークン発行 }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/calls:
+            post:
+              responses:
+                '201': { description: 通話開始 }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/calls/{callId}/turns:
+            parameters:
+              - name: callId
+                in: path
+                required: true
+                schema: { type: string }
+            post:
+              responses:
+                '200': { description: 検査済み応答 SSE }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/calls/{callId}/turns/{requestId}/cancel:
+            parameters:
+              - name: callId
+                in: path
+                required: true
+                schema: { type: string }
+              - name: requestId
+                in: path
+                required: true
+                schema: { type: string }
+            post:
+              responses:
+                '204': { description: キャンセル }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/calls/{callId}/end:
+            parameters:
+              - name: callId
+                in: path
+                required: true
+                schema: { type: string }
+            post:
+              responses:
+                '204': { description: 通話終了 }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/chat/responses:
+            post:
+              responses:
+                '200':
+                  description: SSE
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/feedback/{conversationId}:
+            parameters:
+              - name: conversationId
+                in: path
+                required: true
+                schema:
+                  type: string
+            get:
+              responses:
+                '200':
+                  description: Feedback state
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+            post:
+              responses:
+                '200':
+                  description: Feedback generated
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+            delete:
+              responses:
+                '204':
+                  description: Feedback deleted
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/validation/call-access: !If
+            - HasValidationUnlimitedChatSubject
+            - get:
+                responses:
+                  '200':
+                    description: 検証ユーザーの通話利用可否
+                x-amazon-apigateway-integration:
+                  type: aws_proxy
+                  httpMethod: POST
+                  uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                  responseTransferMode: STREAM
+                  timeoutInMillis: 90000
+            - !Ref AWS::NoValue
+          /v1/billing/catalog:
+            get:
+              responses:
+                '200':
+                  description: Available products
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/billing/entitlement:
+            get:
+              responses:
+                '200':
+                  description: Verified subscription
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/billing/purchases:
+            post:
+              responses:
+                '204':
+                  description: Purchase verified
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/ai-reports:
+            post:
+              responses:
+                '202':
+                  description: 通報受付
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+
+  DeviceGatewayInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ChatGateway}/api/POST/v1/device/*'
+
+  ChatGatewayInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ChatGateway}/api/POST/v1/chat/responses'
+
+  CallGatewayInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ChatGateway}/api/POST/v1/calls*'
+
+  ValidationCallAccessInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasValidationUnlimitedChatSubject
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ChatGateway}/api/GET/v1/validation/call-access'
+
+  ReportGatewayInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ChatGateway}/api/POST/v1/ai-reports'
+
+  BillingGatewayInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ChatGateway}/api/*/v1/billing/*'
+
+  FeedbackGatewayInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ChatGateway}/api/*/v1/feedback/*'
+
+Outputs:
+  OperationsTable:
+    Description: 運用キューを持つ DynamoDB テーブル
+    Value: !Ref ChatStateTable
+  ChatApiUrl:
+    Description: 商用 API のベース URL
+    Value: !Sub 'https://${ChatGateway}.execute-api.${AWS::Region}.${AWS::URLSuffix}/api'

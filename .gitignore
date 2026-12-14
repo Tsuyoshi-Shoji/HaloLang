@@ -107,6 +107,12 @@ unlinked_spec.ds
 # Coverage
 coverage/
 
+# Node.js / AWS CDK
+node_modules/
+cdk.out/
+services/api/dist/
+apps/legal-site/_site/
+
 # Symbols
 app.*.symbols
 
@@ -117,3 +123,16 @@ app.*.symbols
 !**/ios/**/default.perspectivev3
 !/packages/flutter_tools/test/data/dart_dependencies_test/**/.packages
 !/dev/ci/**/Gemfile.lock
+# 依存バージョンを固定するためロックファイルはコミットする
+!pubspec.lock
+!**/ios/Podfile.lock
+
+# 秘密情報・署名関連（コミット禁止）
+.env
+.env.*
+*.keystore
+*.p12
+*.p8
+*.mobileprovision
+*.cer
+**/service-account*.json

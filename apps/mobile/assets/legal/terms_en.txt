@@ -1,0 +1,15 @@
+Draft terms of use (development-5) — unapproved, for development testing only
+
+HaloLang is a language-learning service through conversations with AI. AI responses and learning feedback may be incorrect. Do not enter passwords, verification codes, payment details, or other secrets in a conversation.
+
+The initial release is intended for Japan and people aged 18 or older. An Amazon Cognito account and sign-in are required. Review the chat content and recipient, and consent before sending. Voice calling is not available. If offered, audio will be sent directly to the OpenAI Realtime API over WebRTC; moderation will run asynchronously rather than delaying generation or playback, and detected issues will stop the response and call. Audio may play before detection. Sales and release remain closed until implementation, safety and cost validation, disclosure and separate consent for this residual risk, and legal and store review are complete.
+
+The planned monthly prices are JPY 1,480 for Standard and JPY 2,680 for Premium. Standard is planned as chat-only; Premium is planned to include chat and voice calls, up to 30 minutes per day and 930 minutes per month, with no rollover. The final prices, availability, and terms, including whether a free trial is offered, have not been confirmed. If subscriptions become available, the terms shown by the store at purchase control.
+
+Purchases and restorations are made through the App Store or Google Play. The server verifies store records before granting access. Cancel and request refunds through the store where you purchased. Access continues until the expiration date shown by the store. Signing out, uninstalling the app, or deleting your account does not cancel a subscription.
+
+Chat history becomes unavailable 90 days after the last update to each conversation. Request account deletion after reauthentication; acceptance is not completion. The external web deletion form is not implemented or tested. Before publication, we must verify Cognito reauthentication, deletion processing, and completion notices. Our target is one to three business days after an authenticated request, not a guaranteed deadline.
+
+The operator's formal public name, support contact, public URLs, governing law, and dispute terms are under legal review. Version 1.0 is planned to take effect on the first public release. Japanese is the controlling text; translations into other languages are for reference. If translations differ, the Japanese text controls.
+
+Choosing “Agree and continue” records agreement to this development draft on the device. If you do not agree, do not start using the service. This draft must not be used for public release, store submission, or sales. Approved terms will be presented and consent obtained again before public release.

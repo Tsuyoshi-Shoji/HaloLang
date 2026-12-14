@@ -1,0 +1,52 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: HaloLang validation secrets and deployment bucket
+
+# 匿名端末認証への移行により Cognito User Pool は廃止した。
+# 残りの検証用インフラは後続ステージで CDK に置き換える。
+
+Resources:
+  IdempotencySecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: halolang/validation/idempotency-hmac
+      Description: HaloLang validation idempotency HMAC key
+      GenerateSecretString:
+        PasswordLength: 64
+        ExcludePunctuation: true
+
+  DeviceTokenSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: halolang/validation/device-token
+      Description: HaloLang validation anonymous device access token signing key
+      GenerateSecretString:
+        PasswordLength: 64
+        ExcludePunctuation: true
+
+  DeploymentBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'halolang-validation-deploy-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: abort-incomplete-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+
+Outputs:
+  IdempotencySecretArn:
+    Value: !Ref IdempotencySecret
+  DeviceTokenSecretArn:
+    Value: !Ref DeviceTokenSecret
+  DeploymentBucket:
+    Value: !Ref DeploymentBucket

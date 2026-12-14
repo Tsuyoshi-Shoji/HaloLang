@@ -1,0 +1,17 @@
+Website visitor privacy notice (development-5 / unapproved draft)
+Planned version: 1.0. Effective date: HaloLang's first public release.
+Japanese is the controlling text; translations into other languages are for reference. If translations differ, the Japanese text controls.
+
+Scope: Visitors to HaloLang public information pages hosted on GitHub Pages. For data handled by the mobile app, see the separate app privacy notice.
+
+Analytics and tracking: We do not add our own analytics, advertising cookies, or cross-site tracking to this website.
+
+Hosting: This website uses GitHub Pages. To deliver pages, GitHub may process technical access information such as request time, IP address, browser, and device details. The exact data, retention, and processing locations are governed by GitHub's privacy terms. HaloLang does not guarantee that this processing occurs only in Japan or for a specific period. Review GitHub's privacy information.
+
+Support email: Following an email link opens the visitor's mail app and sends a message to our dedicated Google Workspace mailbox. The message, reply address, and sender address are used to handle the request. Our policy is to automatically delete the entire email thread 30 days after its first receipt, but the Workspace rule and deletion test are not complete. We do not claim that Google's processing is limited to Japan. Do not email passwords, verification codes, conversation text, or purchase tokens.
+
+Account deletion and privacy requests: After launch, visitors will be able to use a Cognito reauthentication web form. Cognito processes authentication credentials; the request is sent to HaloLang's API. The form is not implemented or tested, and this draft does not mean deletion requests can currently be completed here. Do not put authentication tokens or email addresses in URL queries or email bodies.
+
+External links: Destinations such as the App Store, Google Play, and GitHub are subject to their own privacy terms.
+
+The operator's final public name and contact details are under legal review. Do not publish until the GitHub Pages URL, actual access-log settings, Workspace retention rule, and legal approval are confirmed.

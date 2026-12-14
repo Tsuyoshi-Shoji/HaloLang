@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "使用相机拍摄个人资料照片。";
+"NSPhotoLibraryUsageDescription" = "使用照片选择个人资料图片。";
+"NSMicrophoneUsageDescription" = "使用麦克风与 AI 进行语音通话。";

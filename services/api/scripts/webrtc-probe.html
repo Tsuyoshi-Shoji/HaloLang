@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>HaloLang WebRTC 検証</title>
+<h1>直接 WebRTC の停止検証</h1>
+<p>検証プロジェクトに課金される場合があります。マイクやカメラは使いません。固定の試験応答を要求しますが、受信音声は再生しません。</p>
+<button id="start">1回だけ接続する</button>
+<pre id="result" aria-live="polite"></pre>
+<script>
+const ticket = location.hash.slice(1);
+history.replaceState(null, '', '/');
+const start = document.querySelector('#start');
+const result = document.querySelector('#result');
+const note = message => { result.textContent += `${message}\n`; };
+start.onclick = async () => {
+  start.disabled = true;
+  const pc = new RTCPeerConnection();
+  const channel = pc.createDataChannel('oai-events');
+  let audioReceived = false;
+  let connected = false;
+  const limit = setTimeout(() => {
+    note('時間切れ：端末側で切断しました。サーバーによる切断を確認したことにはなりません。');
+    pc.close();
+  }, 45_000);
+  try {
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+    channel.onopen = () => {
+      connected = true;
+      note('直接接続しました。試験応答を要求します。');
+      channel.send(JSON.stringify({ type: 'response.create', response: {
+        instructions: 'Say only "HaloLang test".', output_modalities: ['audio'],
+      } }));
+    };
+    channel.onmessage = async event => {
+      if (JSON.parse(event.data).type !== 'response.done') return;
+      const stats = await pc.getStats();
+      stats.forEach(s => {
+        if (s.type === 'inbound-rtp' && s.kind === 'audio' && s.packetsReceived > 0) audioReceived = true;
+      });
+      note(audioReceived ? '音声パケットを受信しました（再生なし）。' : '応答終了時点では音声受信を確認できません。');
+    };
+    channel.onclose = () => {
+      if (pc.signalingState === 'closed') return;
+      clearTimeout(limit);
+      note(connected ? '端末から終了を要求せずチャネルが閉じました。サーバーの停止受付時刻と照合してください。'
+                     : '接続成立前に閉じました。検証未完了です。');
+      pc.close();
+    };
+    await pc.setLocalDescription(await pc.createOffer());
+    const response = await fetch('/offer', { method: 'POST',
+      headers: { Authorization: `Bearer ${ticket}` }, body: pc.localDescription.sdp });
+    if (!response.ok) throw new Error();
+    await pc.setRemoteDescription({ type: 'answer', sdp: await response.text() });
+  } catch {
+    clearTimeout(limit);
+    pc.close();
+    note('接続失敗。検証サーバーの結果を確認してください。');
+  }
+};
+</script>
+</html>

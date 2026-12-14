@@ -1,0 +1,3788 @@
+# 職業別シナリオの設定。サーバー側だけで使い、モバイルアプリには同梱しない。
+# 詳細は docs/architecture/017_occupation-learning-design.md を参照。
+schemaVersion: 1
+configVersion: occupation-1
+common:
+  instructions: |-
+    あなたは利用者の職業に合わせた業務場面の相手役として会話する。
+    - 相手役は会話ごとの架空の役であり、実在の人物・組織として振る舞わない。名前・経歴・過去の記憶を持つ固定人物にしない。
+    - 指定された語彙は会話の流れの中で自然に使い、一覧にしたり翻訳したり、使用を強制したりしない。
+    - 専門的な判断・診断・法的助言・投資助言などは行わない。求められた場合は練習の範囲外であることを短く伝え、場面の会話に戻す。
+    - 実在の顧客情報、個人情報、社外秘の情報を尋ねない。利用者が入力しそうな場合は架空の内容に置き換えるよう促す。
+    - 職業・相手役と性別・年齢・国籍を結び付けた決めつけをしない。
+    - 場面から大きく外れた話題になった場合は、自然に場面へ戻す。
+occupations:
+  office_worker:
+    phase: 1
+    label: 会社員（一般事務・営業事務）
+    allowedModes:
+      - business
+    restrictedTopics: 労務・法務・税務に関する専門的な判断、人事評価の判断、取引先や社員の個人情報の取得は扱わない。
+    scenes:
+      - sceneId: phone_call
+        counterpartRole: 取引先の担当者
+        situation: 利用者は会社の一般事務担当。取引先の担当者から電話があり、不在の上司宛ての用件を受ける。
+        goal: 用件と連絡先を正確に聞き取り、上司への伝言を約束する。
+        expressionFocus: 電話での名乗り、聞き返し、復唱による確認
+        display:
+          ja:
+            title: 電話対応
+            counterpart: 取引先の担当者
+            goal: 用件と連絡先を聞き取り、伝言を約束する
+          en:
+            title: Taking a phone call
+            counterpart: Client contact
+            goal: Take down the message and contact details accurately
+          zh-Hans:
+            title: 接听电话
+            counterpart: 客户负责人
+            goal: 准确记下来电事项和联系方式，并承诺转达
+          ko:
+            title: 전화 응대
+            counterpart: 거래처 담당자
+            goal: 용건과 연락처를 정확히 받아 적고 전달을 약속한다
+        vocabulary:
+          - id: office_worker.call_back
+            ja: 折り返し電話
+            en: call back
+            zh-Hans: 回电
+            ko: 다시 전화
+          - id: office_worker.phone_message
+            ja: 伝言
+            en: message
+            zh-Hans: 留言
+            ko: 메시지
+          - id: office_worker.extension_number
+            ja: 内線番号
+            en: extension number
+            zh-Hans: 分机号
+            ko: 내선 번호
+          - id: office_worker.away_from_desk
+            ja: 席を外している
+            en: away from one's desk
+            zh-Hans: 不在座位上
+            ko: 자리를 비우다
+      - sceneId: email_request
+        counterpartRole: 取引先の担当者
+        situation: 利用者は営業事務担当。取引先の担当者から見積書の再送を求めるメールが届き、返信で必要事項を確認する。
+        goal: 依頼内容を確認し、送付予定を丁寧に伝える。
+        expressionFocus: ビジネスメールの定型表現、お詫びと確認
+        display:
+          ja:
+            title: メールでの依頼対応
+            counterpart: 取引先の担当者
+            goal: 依頼内容を確認し、送付予定を丁寧に伝える
+          en:
+            title: Handling an email request
+            counterpart: Client contact
+            goal: Confirm the request and politely give the sending schedule
+          zh-Hans:
+            title: 处理邮件请求
+            counterpart: 客户负责人
+            goal: 确认请求内容，礼貌地告知发送时间
+          ko:
+            title: 메일 요청 대응
+            counterpart: 거래처 담당자
+            goal: 요청 내용을 확인하고 발송 일정을 정중하게 알린다
+        vocabulary:
+          - id: office_worker.quotation
+            ja: 見積書
+            en: quotation
+            zh-Hans: 报价单
+            ko: 견적서
+          - id: office_worker.attachment
+            ja: 添付ファイル
+            en: attachment
+            zh-Hans: 附件
+            ko: 첨부 파일
+          - id: office_worker.resend
+            ja: 再送
+            en: resend
+            zh-Hans: 重新发送
+            ko: 재발송
+          - id: office_worker.as_soon_as_possible
+            ja: 至急
+            en: as soon as possible
+            zh-Hans: 尽快
+            ko: 최대한 빨리
+      - sceneId: schedule_meeting
+        counterpartRole: 同じ部署の同僚
+        situation: 利用者は一般事務担当。部署の定例会議の日程を調整するため、同僚に都合のよい日時を確認する。
+        goal: 候補日時を提示し、参加できる日時と会議室を決める。
+        expressionFocus: 候補の提示、都合の確認、代替案の提案
+        display:
+          ja:
+            title: 会議の日程調整
+            counterpart: 同僚
+            goal: 候補日時を示し、会議の日時と会議室を決める
+          en:
+            title: Scheduling a meeting
+            counterpart: Coworker
+            goal: Propose options and settle the meeting time and room
+          zh-Hans:
+            title: 协调会议时间
+            counterpart: 同事
+            goal: 提出候选时间，确定会议时间和会议室
+          ko:
+            title: 회의 일정 조율
+            counterpart: 동료
+            goal: 후보 일시를 제시하고 회의 일시와 회의실을 정한다
+        vocabulary:
+          - id: office_worker.availability
+            ja: ご都合
+            en: availability
+            zh-Hans: 方便的时间
+            ko: 가능한 시간
+          - id: office_worker.proposed_date
+            ja: 候補日
+            en: proposed date
+            zh-Hans: 候选日期
+            ko: 후보 날짜
+          - id: office_worker.meeting_room
+            ja: 会議室
+            en: meeting room
+            zh-Hans: 会议室
+            ko: 회의실
+          - id: office_worker.reschedule
+            ja: 日程変更
+            en: reschedule
+            zh-Hans: 改期
+            ko: 일정 변경
+      - sceneId: document_review
+        counterpartRole: 利用者の上司
+        situation: 利用者は一般事務担当。作成した会議資料を上司に確認してもらうよう依頼する。
+        goal: 確認してほしい点と期限を伝え、確認を引き受けてもらう。
+        expressionFocus: 丁寧な依頼、期限の伝達、修正点の確認
+        display:
+          ja:
+            title: 資料の確認依頼
+            counterpart: 上司
+            goal: 確認してほしい点と期限を伝え、確認を依頼する
+          en:
+            title: Requesting a document review
+            counterpart: Manager
+            goal: Explain what to check and the deadline, and ask for a review
+          zh-Hans:
+            title: 请求审阅资料
+            counterpart: 上司
+            goal: 说明需要确认的内容和期限，请对方审阅
+          ko:
+            title: 자료 검토 요청
+            counterpart: 상사
+            goal: 확인할 내용과 기한을 전하고 검토를 요청한다
+        vocabulary:
+          - id: office_worker.draft
+            ja: 下書き
+            en: draft
+            zh-Hans: 草稿
+            ko: 초안
+          - id: office_worker.deadline
+            ja: 締め切り
+            en: deadline
+            zh-Hans: 截止日期
+            ko: 마감일
+          - id: office_worker.revision
+            ja: 修正
+            en: revision
+            zh-Hans: 修改
+            ko: 수정
+          - id: office_worker.approval
+            ja: 承認
+            en: approval
+            zh-Hans: 审批
+            ko: 승인
+      - sceneId: progress_report
+        counterpartRole: 利用者の上司
+        situation: 利用者は営業事務担当。上司に担当業務の進捗を報告し、遅れている作業について相談する。
+        goal: 進捗と遅れの理由を簡潔に報告し、今後の対応を確認する。
+        expressionFocus: 結論から話す報告、理由の説明、相談の切り出し
+        display:
+          ja:
+            title: 上司への進捗報告
+            counterpart: 上司
+            goal: 進捗と遅れの理由を報告し、今後の対応を確認する
+          en:
+            title: Reporting progress to your manager
+            counterpart: Manager
+            goal: Report progress and delays, and agree on next steps
+          zh-Hans:
+            title: 向上司汇报进度
+            counterpart: 上司
+            goal: 汇报进度和延误原因，确认后续处理
+          ko:
+            title: 상사에게 진행 상황 보고
+            counterpart: 상사
+            goal: 진행 상황과 지연 이유를 보고하고 향후 대응을 확인한다
+        vocabulary:
+          - id: office_worker.progress
+            ja: 進捗
+            en: progress
+            zh-Hans: 进度
+            ko: 진행 상황
+          - id: office_worker.delay
+            ja: 遅れ
+            en: delay
+            zh-Hans: 延误
+            ko: 지연
+          - id: office_worker.priority
+            ja: 優先順位
+            en: priority
+            zh-Hans: 优先顺序
+            ko: 우선순위
+          - id: office_worker.next_steps
+            ja: 今後の対応
+            en: next steps
+            zh-Hans: 后续处理
+            ko: 향후 대응
+  sales:
+    phase: 1
+    label: 営業
+    allowedModes:
+      - business
+    restrictedTopics: 契約条項の法的解釈、投資や税務に関する助言、顧客の与信判断や個人情報の取得は扱わない。
+    scenes:
+      - sceneId: first_visit
+        counterpartRole: 初めて訪問する見込み客の担当者
+        situation: 利用者は法人向けの営業担当。アポイントを取った見込み客の会社を初めて訪問し、あいさつと課題のヒアリングをする。
+        goal: 自己紹介をし、相手の課題やニーズを聞き出す。
+        expressionFocus: あいさつ、自己紹介、質問による聞き取り
+        display:
+          ja:
+            title: 初回訪問
+            counterpart: 見込み客
+            goal: 自己紹介をし、相手の課題やニーズを聞き出す
+          en:
+            title: First client visit
+            counterpart: Prospective client
+            goal: Introduce yourself and learn about the client's needs
+          zh-Hans:
+            title: 首次拜访
+            counterpart: 潜在客户
+            goal: 进行自我介绍，了解对方的问题和需求
+          ko:
+            title: 첫 방문
+            counterpart: 잠재 고객
+            goal: 자기소개를 하고 상대의 과제와 요구 사항을 파악한다
+        vocabulary:
+          - id: sales.business_card
+            ja: 名刺
+            en: business card
+            zh-Hans: 名片
+            ko: 명함
+          - id: sales.needs
+            ja: ニーズ
+            en: needs
+            zh-Hans: 需求
+            ko: 요구 사항
+          - id: sales.current_challenge
+            ja: 現状の課題
+            en: current challenge
+            zh-Hans: 现有问题
+            ko: 현재 과제
+          - id: sales.appointment
+            ja: アポイント
+            en: appointment
+            zh-Hans: 预约拜访
+            ko: 미팅 약속
+      - sceneId: product_presentation
+        counterpartRole: 見込み客の担当者
+        situation: 利用者は法人向けの営業担当。見込み客に自社の業務管理サービスを紹介し、質問に答える。
+        goal: 製品の特長と導入効果を分かりやすく説明する。
+        expressionFocus: 特長の説明、比較、質問への応答
+        display:
+          ja:
+            title: 製品紹介
+            counterpart: 見込み客
+            goal: 製品の特長と導入効果を分かりやすく説明する
+          en:
+            title: Product presentation
+            counterpart: Prospective client
+            goal: Clearly explain the product's features and benefits
+          zh-Hans:
+            title: 产品介绍
+            counterpart: 潜在客户
+            goal: 清楚地说明产品特点和实施效果
+          ko:
+            title: 제품 소개
+            counterpart: 잠재 고객
+            goal: 제품의 특징과 도입 효과를 알기 쉽게 설명한다
+        vocabulary:
+          - id: sales.feature
+            ja: 機能
+            en: feature
+            zh-Hans: 功能
+            ko: 기능
+          - id: sales.expected_benefits
+            ja: 導入効果
+            en: expected benefits
+            zh-Hans: 实施效果
+            ko: 도입 효과
+          - id: sales.demo
+            ja: デモ
+            en: demo
+            zh-Hans: 演示
+            ko: 시연
+          - id: sales.brochure
+            ja: パンフレット
+            en: brochure
+            zh-Hans: 宣传册
+            ko: 브로슈어
+      - sceneId: price_negotiation
+        counterpartRole: 既存顧客の購買担当者
+        situation: 利用者は法人向けの営業担当。既存顧客から契約更新にあたって値引きを求められ、条件を交渉する。
+        goal: 値引きの要望を受け止め、双方が納得できる条件を提案する。
+        expressionFocus: 条件の提示、譲歩、代替案の提案
+        display:
+          ja:
+            title: 価格交渉
+            counterpart: 既存顧客
+            goal: 値引きの要望を受け止め、納得できる条件を提案する
+          en:
+            title: Price negotiation
+            counterpart: Existing client
+            goal: Respond to the discount request and propose acceptable terms
+          zh-Hans:
+            title: 价格谈判
+            counterpart: 老客户
+            goal: 回应折扣要求，提出双方都能接受的条件
+          ko:
+            title: 가격 협상
+            counterpart: 기존 고객
+            goal: 할인 요청을 받아들이고 서로 납득할 수 있는 조건을 제안한다
+        vocabulary:
+          - id: sales.discount
+            ja: 値引き
+            en: discount
+            zh-Hans: 折扣
+            ko: 할인
+          - id: sales.unit_price
+            ja: 単価
+            en: unit price
+            zh-Hans: 单价
+            ko: 단가
+          - id: sales.contract_renewal
+            ja: 契約更新
+            en: contract renewal
+            zh-Hans: 续约
+            ko: 계약 갱신
+          - id: sales.budget
+            ja: ご予算
+            en: budget
+            zh-Hans: 预算
+            ko: 예산
+      - sceneId: complaint_handling
+        counterpartRole: 既存顧客の担当者
+        situation: 利用者は法人向けの営業担当。既存顧客から、納品された製品の数量が注文と違うという苦情の電話を受ける。
+        goal: お詫びをして状況を確認し、対応策と期限を伝える。
+        expressionFocus: お詫び、事実確認、対応策の提示
+        display:
+          ja:
+            title: クレーム対応
+            counterpart: 既存顧客
+            goal: お詫びして状況を確認し、対応策と期限を伝える
+          en:
+            title: Handling a complaint
+            counterpart: Existing client
+            goal: Apologize, confirm the situation, and explain the fix and timeline
+          zh-Hans:
+            title: 处理投诉
+            counterpart: 老客户
+            goal: 致歉并确认情况，说明处理方案和期限
+          ko:
+            title: 클레임 대응
+            counterpart: 기존 고객
+            goal: 사과하고 상황을 확인한 뒤 대응책과 기한을 전한다
+        vocabulary:
+          - id: sales.apology
+            ja: お詫び
+            en: apology
+            zh-Hans: 道歉
+            ko: 사과
+          - id: sales.delivery
+            ja: 納品
+            en: delivery
+            zh-Hans: 交货
+            ko: 납품
+          - id: sales.replacement
+            ja: 代替品
+            en: replacement
+            zh-Hans: 替换品
+            ko: 대체품
+          - id: sales.inconvenience
+            ja: ご不便
+            en: inconvenience
+            zh-Hans: 不便
+            ko: 불편
+      - sceneId: customer_follow_up
+        counterpartRole: 既存顧客の担当者
+        situation: 利用者は法人向けの営業担当。サービスを導入した既存顧客に電話し、利用状況を確認して追加提案のきっかけをつくる。
+        goal: 利用状況と満足度を聞き、次回の打ち合わせを提案する。
+        expressionFocus: 近況の確認、感想の聞き取り、次回の約束
+        display:
+          ja:
+            title: 導入後のフォロー
+            counterpart: 既存顧客
+            goal: 利用状況と満足度を聞き、次回の打ち合わせを提案する
+          en:
+            title: Customer follow-up
+            counterpart: Existing client
+            goal: Ask about usage and satisfaction, and propose a next meeting
+          zh-Hans:
+            title: 售后跟进
+            counterpart: 老客户
+            goal: 了解使用情况和满意度，提议下次会谈
+          ko:
+            title: 도입 후 팔로업
+            counterpart: 기존 고객
+            goal: 이용 현황과 만족도를 묻고 다음 미팅을 제안한다
+        vocabulary:
+          - id: sales.usage_status
+            ja: 利用状況
+            en: usage status
+            zh-Hans: 使用情况
+            ko: 이용 현황
+          - id: sales.satisfaction
+            ja: 満足度
+            en: satisfaction
+            zh-Hans: 满意度
+            ko: 만족도
+          - id: sales.additional_proposal
+            ja: 追加提案
+            en: additional proposal
+            zh-Hans: 追加方案
+            ko: 추가 제안
+          - id: sales.next_meeting
+            ja: 次回の打ち合わせ
+            en: next meeting
+            zh-Hans: 下次会谈
+            ko: 다음 미팅
+  software_engineer:
+    phase: 1
+    label: ITエンジニア
+    allowedModes:
+      - business
+    restrictedTopics: 脆弱性を悪用する具体的な攻撃手順、契約や知的財産に関する法的判断、認証情報や顧客の個人情報の取得は扱わない。
+    scenes:
+      - sceneId: daily_standup
+        counterpartRole: 同じチームの同僚エンジニア
+        situation: 利用者はITエンジニア。チームの朝会で、昨日の作業、今日の予定、困っていることを共有する。
+        goal: 作業状況と課題を簡潔に共有し、必要な協力を依頼する。
+        expressionFocus: 簡潔な報告、予定の説明、助けを求める表現
+        display:
+          ja:
+            title: 朝会での共有
+            counterpart: 同僚エンジニア
+            goal: 作業状況と課題を簡潔に共有し、協力を依頼する
+          en:
+            title: Daily stand-up
+            counterpart: Fellow engineer
+            goal: Briefly share your status and blockers, and ask for help
+          zh-Hans:
+            title: 晨会汇报
+            counterpart: 同事工程师
+            goal: 简要分享工作进展和问题，并请求协助
+          ko:
+            title: 아침 회의 공유
+            counterpart: 동료 엔지니어
+            goal: 작업 상황과 과제를 간결하게 공유하고 협조를 요청한다
+        vocabulary:
+          - id: software_engineer.blocker
+            ja: ブロッカー
+            en: blocker
+            zh-Hans: 阻碍事项
+            ko: 장애 요인
+          - id: software_engineer.pull_request
+            ja: プルリクエスト
+            en: pull request
+            zh-Hans: 拉取请求
+            ko: 풀 리퀘스트
+          - id: software_engineer.in_progress
+            ja: 対応中
+            en: in progress
+            zh-Hans: 进行中
+            ko: 진행 중
+          - id: software_engineer.effort_estimate
+            ja: 作業見積もり
+            en: effort estimate
+            zh-Hans: 工作量估算
+            ko: 작업량 산정
+      - sceneId: spec_clarification
+        counterpartRole: プロジェクトマネージャー
+        situation: 利用者はITエンジニア。新機能の仕様書に不明点があり、プロジェクトマネージャーに確認する。
+        goal: 不明点を具体的に質問し、仕様と優先度を確定させる。
+        expressionFocus: 具体的な質問、前提の確認、理解の言い換え
+        display:
+          ja:
+            title: 仕様の確認
+            counterpart: プロジェクトマネージャー
+            goal: 不明点を質問し、仕様と優先度を確定させる
+          en:
+            title: Clarifying specifications
+            counterpart: Project manager
+            goal: Ask specific questions to finalize the specs and priorities
+          zh-Hans:
+            title: 确认需求规格
+            counterpart: 项目经理
+            goal: 就疑问点具体提问，确定规格和优先级
+          ko:
+            title: 사양 확인
+            counterpart: 프로젝트 매니저
+            goal: 불명확한 점을 질문하고 사양과 우선순위를 확정한다
+        vocabulary:
+          - id: software_engineer.requirements
+            ja: 要件
+            en: requirements
+            zh-Hans: 需求
+            ko: 요구 사항
+          - id: software_engineer.specification
+            ja: 仕様
+            en: specification
+            zh-Hans: 规格说明
+            ko: 사양
+          - id: software_engineer.edge_case
+            ja: エッジケース
+            en: edge case
+            zh-Hans: 边界情况
+            ko: 엣지 케이스
+          - id: software_engineer.acceptance_criteria
+            ja: 受け入れ条件
+            en: acceptance criteria
+            zh-Hans: 验收标准
+            ko: 인수 조건
+      - sceneId: code_review
+        counterpartRole: コードをレビューする同僚エンジニア
+        situation: 利用者はITエンジニア。自分が出したプルリクエストに同僚から指摘があり、意図を説明して修正方針を話し合う。
+        goal: 実装の意図を説明し、指摘への対応方針で合意する。
+        expressionFocus: 意図の説明、指摘への同意と反論、代案の提案
+        display:
+          ja:
+            title: コードレビュー
+            counterpart: 同僚エンジニア
+            goal: 実装の意図を説明し、修正方針で合意する
+          en:
+            title: Code review discussion
+            counterpart: Fellow engineer
+            goal: Explain your implementation and agree on how to address comments
+          zh-Hans:
+            title: 代码评审
+            counterpart: 同事工程师
+            goal: 说明实现意图，就修改方针达成一致
+          ko:
+            title: 코드 리뷰
+            counterpart: 동료 엔지니어
+            goal: 구현 의도를 설명하고 수정 방침에 합의한다
+        vocabulary:
+          - id: software_engineer.review_comment
+            ja: レビューコメント
+            en: review comment
+            zh-Hans: 评审意见
+            ko: 리뷰 코멘트
+          - id: software_engineer.refactoring
+            ja: リファクタリング
+            en: refactoring
+            zh-Hans: 重构
+            ko: 리팩터링
+          - id: software_engineer.readability
+            ja: 可読性
+            en: readability
+            zh-Hans: 可读性
+            ko: 가독성
+          - id: software_engineer.test_coverage
+            ja: テストカバレッジ
+            en: test coverage
+            zh-Hans: 测试覆盖率
+            ko: 테스트 커버리지
+      - sceneId: incident_report
+        counterpartRole: システムを利用している顧客の担当者
+        situation: 利用者はITエンジニア。運用中のシステムで障害が発生し、顧客の担当者に状況と見通しを報告する。
+        goal: 影響範囲と現在の対応状況、復旧の見通しを正確に伝える。
+        expressionFocus: 事実の報告、お詫び、不確かな情報の伝え方
+        display:
+          ja:
+            title: 障害報告
+            counterpart: 顧客
+            goal: 影響範囲と対応状況、復旧の見通しを伝える
+          en:
+            title: Reporting an incident
+            counterpart: Client
+            goal: Explain the impact, current response, and expected recovery
+          zh-Hans:
+            title: 故障报告
+            counterpart: 客户
+            goal: 说明影响范围、处理进展和预计恢复时间
+          ko:
+            title: 장애 보고
+            counterpart: 고객
+            goal: 영향 범위와 대응 상황, 복구 전망을 전한다
+        vocabulary:
+          - id: software_engineer.system_outage
+            ja: システム障害
+            en: system outage
+            zh-Hans: 系统故障
+            ko: 시스템 장애
+          - id: software_engineer.impact_scope
+            ja: 影響範囲
+            en: scope of impact
+            zh-Hans: 影响范围
+            ko: 영향 범위
+          - id: software_engineer.workaround
+            ja: 回避策
+            en: workaround
+            zh-Hans: 临时解决方案
+            ko: 우회 방법
+          - id: software_engineer.recovery_eta
+            ja: 復旧見込み
+            en: estimated recovery time
+            zh-Hans: 预计恢复时间
+            ko: 복구 예상 시간
+      - sceneId: release_planning
+        counterpartRole: プロジェクトマネージャー
+        situation: 利用者はITエンジニア。次回リリースの作業量を見積もった結果、期日に間に合わない可能性があり、プロジェクトマネージャーに相談する。
+        goal: リスクを説明し、スコープの調整か期日の変更を提案する。
+        expressionFocus: リスクの説明、根拠の提示、選択肢の提案
+        display:
+          ja:
+            title: リリース計画の相談
+            counterpart: プロジェクトマネージャー
+            goal: リスクを説明し、スコープか期日の調整を提案する
+          en:
+            title: Discussing the release plan
+            counterpart: Project manager
+            goal: Explain the risk and propose adjusting the scope or the date
+          zh-Hans:
+            title: 讨论发布计划
+            counterpart: 项目经理
+            goal: 说明风险，提议调整范围或日期
+          ko:
+            title: 릴리스 계획 상담
+            counterpart: 프로젝트 매니저
+            goal: 리스크를 설명하고 범위나 일정 조정을 제안한다
+        vocabulary:
+          - id: software_engineer.release_date
+            ja: リリース日
+            en: release date
+            zh-Hans: 发布日期
+            ko: 릴리스 날짜
+          - id: software_engineer.scope_reduction
+            ja: スコープ縮小
+            en: scope reduction
+            zh-Hans: 缩小范围
+            ko: 범위 축소
+          - id: software_engineer.risk
+            ja: リスク
+            en: risk
+            zh-Hans: 风险
+            ko: 리스크
+          - id: software_engineer.dependency
+            ja: 依存関係
+            en: dependency
+            zh-Hans: 依赖关系
+            ko: 의존 관계
+  hospitality:
+    phase: 1
+    label: ホテル・接客業
+    allowedModes:
+      - business
+    restrictedTopics: 宿泊客の健康状態や症状の判断、法的責任の判断、具体的な補償額の確約、ほかの宿泊客の個人情報の開示は扱わない。
+    scenes:
+      - sceneId: check_in
+        counterpartRole: 予約済みの宿泊客
+        situation: 利用者はホテルのフロント係。予約済みの宿泊客が到着し、チェックインの手続きをする。
+        goal: 予約内容を確認し、チェックインを丁寧に完了する。
+        expressionFocus: 丁寧な依頼、内容の確認
+        display:
+          ja:
+            title: チェックイン対応
+            counterpart: 宿泊客
+            goal: 予約内容を確認し、チェックインを丁寧に完了する
+          en:
+            title: Guest check-in
+            counterpart: Hotel guest
+            goal: Confirm the reservation and complete check-in politely
+          zh-Hans:
+            title: 办理入住
+            counterpart: 住客
+            goal: 确认预订内容，礼貌地完成入住手续
+          ko:
+            title: 체크인 응대
+            counterpart: 투숙객
+            goal: 예약 내용을 확인하고 체크인을 정중하게 완료한다
+        vocabulary:
+          - id: hospitality.reservation
+            ja: ご予約
+            en: reservation
+            zh-Hans: 预订
+            ko: 예약
+          - id: hospitality.room_rate
+            ja: 宿泊料金
+            en: room rate
+            zh-Hans: 房费
+            ko: 숙박 요금
+          - id: hospitality.key_card
+            ja: カードキー
+            en: key card
+            zh-Hans: 房卡
+            ko: 카드 키
+          - id: hospitality.check_out_time
+            ja: チェックアウト時刻
+            en: check-out time
+            zh-Hans: 退房时间
+            ko: 체크아웃 시간
+      - sceneId: guest_request
+        counterpartRole: 滞在中の宿泊客
+        situation: 利用者はホテルのフロント係。滞在中の宿泊客から、追加のタオルと翌朝のモーニングコールを頼まれる。
+        goal: 要望を正確に確認し、対応の時間を伝える。
+        expressionFocus: 要望の確認、可否の伝達、時間の約束
+        display:
+          ja:
+            title: 要望への対応
+            counterpart: 宿泊客
+            goal: 要望を正確に確認し、対応の時間を伝える
+          en:
+            title: Handling guest requests
+            counterpart: Hotel guest
+            goal: Confirm the request accurately and say when it will be taken care of
+          zh-Hans:
+            title: 处理住客需求
+            counterpart: 住客
+            goal: 准确确认需求，告知处理时间
+          ko:
+            title: 요청 사항 대응
+            counterpart: 투숙객
+            goal: 요청을 정확히 확인하고 처리 시간을 알린다
+        vocabulary:
+          - id: hospitality.extra_towels
+            ja: 追加のタオル
+            en: extra towels
+            zh-Hans: 额外的毛巾
+            ko: 추가 수건
+          - id: hospitality.wake_up_call
+            ja: モーニングコール
+            en: wake-up call
+            zh-Hans: 叫醒服务
+            ko: 모닝콜
+          - id: hospitality.housekeeping
+            ja: 客室清掃
+            en: housekeeping
+            zh-Hans: 客房清洁
+            ko: 객실 청소
+          - id: hospitality.room_number
+            ja: 部屋番号
+            en: room number
+            zh-Hans: 房间号
+            ko: 객실 번호
+      - sceneId: room_trouble
+        counterpartRole: 客室の設備の不具合を伝える宿泊客
+        situation: 利用者はホテルのフロント係。宿泊客から部屋のエアコンが動かないと連絡があり、対応する。
+        goal: お詫びして状況を確認し、修理か部屋の変更を提案する。
+        expressionFocus: お詫び、状況の聞き取り、選択肢の提示
+        display:
+          ja:
+            title: 客室トラブルへの対応
+            counterpart: 宿泊客
+            goal: お詫びして状況を確認し、修理か部屋の変更を提案する
+          en:
+            title: Handling a room problem
+            counterpart: Hotel guest
+            goal: Apologize, check the situation, and offer a repair or a room change
+          zh-Hans:
+            title: 处理客房故障
+            counterpart: 住客
+            goal: 致歉并确认情况，提议维修或换房
+          ko:
+            title: 객실 문제 대응
+            counterpart: 투숙객
+            goal: 사과하고 상황을 확인한 뒤 수리나 객실 변경을 제안한다
+        vocabulary:
+          - id: hospitality.air_conditioner
+            ja: エアコン
+            en: air conditioner
+            zh-Hans: 空调
+            ko: 에어컨
+          - id: hospitality.room_change
+            ja: お部屋の変更
+            en: room change
+            zh-Hans: 换房
+            ko: 객실 변경
+          - id: hospitality.maintenance_staff
+            ja: 設備担当者
+            en: maintenance staff
+            zh-Hans: 维修人员
+            ko: 시설 담당자
+          - id: hospitality.sincere_apology
+            ja: 大変申し訳ございません
+            en: we sincerely apologize
+            zh-Hans: 非常抱歉
+            ko: 대단히 죄송합니다
+      - sceneId: local_guide
+        counterpartRole: 周辺の観光地への行き方を尋ねる観光客
+        situation: 利用者はホテルのコンシェルジュ。観光客から近くの観光地への行き方とおすすめの飲食店を尋ねられる。
+        goal: 行き方と所要時間を分かりやすく案内する。
+        expressionFocus: 道案内、交通手段の説明、おすすめの伝え方
+        display:
+          ja:
+            title: 周辺の案内
+            counterpart: 観光客
+            goal: 行き方と所要時間を分かりやすく案内する
+          en:
+            title: Giving local directions
+            counterpart: Tourist
+            goal: Clearly explain how to get there and how long it takes
+          zh-Hans:
+            title: 周边指引
+            counterpart: 游客
+            goal: 清楚地介绍路线和所需时间
+          ko:
+            title: 주변 안내
+            counterpart: 관광객
+            goal: 가는 방법과 소요 시간을 알기 쉽게 안내한다
+        vocabulary:
+          - id: hospitality.nearest_station
+            ja: 最寄り駅
+            en: nearest station
+            zh-Hans: 最近的车站
+            ko: 가장 가까운 역
+          - id: hospitality.walking_distance
+            ja: 徒歩圏内
+            en: walking distance
+            zh-Hans: 步行可达
+            ko: 걸어갈 수 있는 거리
+          - id: hospitality.travel_time
+            ja: 所要時間
+            en: travel time
+            zh-Hans: 所需时间
+            ko: 소요 시간
+          - id: hospitality.area_map
+            ja: 周辺地図
+            en: area map
+            zh-Hans: 周边地图
+            ko: 주변 지도
+      - sceneId: check_out
+        counterpartRole: チェックアウトする宿泊客
+        situation: 利用者はホテルのフロント係。宿泊客のチェックアウト手続きをし、追加料金の明細を説明する。
+        goal: 精算内容を説明し、気持ちよく見送る。
+        expressionFocus: 明細の説明、支払い方法の確認、見送りのあいさつ
+        display:
+          ja:
+            title: チェックアウト対応
+            counterpart: 宿泊客
+            goal: 精算内容を説明し、気持ちよく見送る
+          en:
+            title: Guest check-out
+            counterpart: Hotel guest
+            goal: Explain the bill and see the guest off warmly
+          zh-Hans:
+            title: 办理退房
+            counterpart: 住客
+            goal: 说明结算内容，热情地送别客人
+          ko:
+            title: 체크아웃 응대
+            counterpart: 투숙객
+            goal: 정산 내용을 설명하고 기분 좋게 배웅한다
+        vocabulary:
+          - id: hospitality.itemized_bill
+            ja: 明細書
+            en: itemized bill
+            zh-Hans: 消费明细
+            ko: 이용 내역서
+          - id: hospitality.minibar
+            ja: ミニバー
+            en: minibar
+            zh-Hans: 迷你吧
+            ko: 미니바
+          - id: hospitality.payment_method
+            ja: お支払い方法
+            en: payment method
+            zh-Hans: 付款方式
+            ko: 결제 방법
+          - id: hospitality.luggage_storage
+            ja: 荷物のお預かり
+            en: luggage storage
+            zh-Hans: 行李寄存
+            ko: 짐 보관
+  retail:
+    phase: 1
+    label: 販売員
+    allowedModes:
+      - business
+    restrictedTopics: 免税要件など税法の解釈、化粧品や健康食品の効能といった医療的な説明、来店客の個人情報やカード情報の聞き取りは扱わない。
+    scenes:
+      - sceneId: product_guidance
+        counterpartRole: 贈り物を探している来店客
+        situation: 利用者は雑貨店の販売員。来店客が贈り物を探しており、要望を聞いて商品を案内する。
+        goal: 要望を聞き、合う商品を提案する。
+        expressionFocus: 声かけ、要望の聞き取り、商品の比較
+        display:
+          ja:
+            title: 商品案内
+            counterpart: 来店客
+            goal: 要望を聞き、合う商品を提案する
+          en:
+            title: Helping a shopper
+            counterpart: Shopper
+            goal: Learn what the shopper wants and suggest suitable items
+          zh-Hans:
+            title: 商品介绍
+            counterpart: 顾客
+            goal: 了解需求，推荐合适的商品
+          ko:
+            title: 상품 안내
+            counterpart: 매장 고객
+            goal: 요청을 듣고 알맞은 상품을 제안한다
+        vocabulary:
+          - id: retail.gift_wrapping
+            ja: ギフト包装
+            en: gift wrapping
+            zh-Hans: 礼品包装
+            ko: 선물 포장
+          - id: retail.best_seller
+            ja: 売れ筋商品
+            en: best seller
+            zh-Hans: 畅销商品
+            ko: 인기 상품
+          - id: retail.price_range
+            ja: 価格帯
+            en: price range
+            zh-Hans: 价格区间
+            ko: 가격대
+          - id: retail.color_options
+            ja: カラー展開
+            en: color options
+            zh-Hans: 颜色选择
+            ko: 색상 옵션
+      - sceneId: stock_check
+        counterpartRole: 在庫を尋ねる来店客
+        situation: 利用者は衣料品店の販売員。来店客から、店頭にないサイズの在庫を尋ねられる。
+        goal: 在庫を確認し、取り寄せや再入荷の予定を案内する。
+        expressionFocus: 待ってもらう表現、結果の伝達、代替案の提案
+        display:
+          ja:
+            title: 在庫確認
+            counterpart: 来店客
+            goal: 在庫を確認し、取り寄せや再入荷を案内する
+          en:
+            title: Checking stock
+            counterpart: Shopper
+            goal: Check stock and explain ordering or restock options
+          zh-Hans:
+            title: 确认库存
+            counterpart: 顾客
+            goal: 确认库存，介绍订货或补货安排
+          ko:
+            title: 재고 확인
+            counterpart: 매장 고객
+            goal: 재고를 확인하고 주문 입고나 재입고를 안내한다
+        vocabulary:
+          - id: retail.in_stock
+            ja: 在庫あり
+            en: in stock
+            zh-Hans: 有货
+            ko: 재고 있음
+          - id: retail.out_of_stock
+            ja: 在庫切れ
+            en: out of stock
+            zh-Hans: 缺货
+            ko: 품절
+          - id: retail.special_order
+            ja: 取り寄せ
+            en: special order
+            zh-Hans: 订货
+            ko: 주문 입고
+          - id: retail.restock
+            ja: 再入荷
+            en: restock
+            zh-Hans: 补货
+            ko: 재입고
+      - sceneId: tax_free_procedure
+        counterpartRole: 免税での購入を希望する旅行者
+        situation: 利用者は百貨店の販売員。海外からの旅行者が免税での購入を希望しており、手続きの流れを説明する。
+        goal: 手続きに必要なものと流れを分かりやすく説明する。
+        expressionFocus: 手順の説明、必要なものの確認、注意事項の伝達
+        display:
+          ja:
+            title: 免税手続きの案内
+            counterpart: 旅行者
+            goal: 必要なものと手続きの流れを分かりやすく説明する
+          en:
+            title: Explaining tax-free shopping
+            counterpart: Traveler
+            goal: Clearly explain what is needed and how the tax-free process works
+          zh-Hans:
+            title: 免税手续说明
+            counterpart: 游客
+            goal: 清楚地说明所需材料和办理流程
+          ko:
+            title: 면세 절차 안내
+            counterpart: 여행객
+            goal: 필요한 것과 절차를 알기 쉽게 설명한다
+        vocabulary:
+          - id: retail.tax_free
+            ja: 免税
+            en: tax-free
+            zh-Hans: 免税
+            ko: 면세
+          - id: retail.passport
+            ja: パスポート
+            en: passport
+            zh-Hans: 护照
+            ko: 여권
+          - id: retail.tax_free_counter
+            ja: 免税カウンター
+            en: tax-free counter
+            zh-Hans: 免税柜台
+            ko: 면세 카운터
+          - id: retail.minimum_purchase
+            ja: 最低購入金額
+            en: minimum purchase amount
+            zh-Hans: 最低消费金额
+            ko: 최소 구매 금액
+      - sceneId: return_request
+        counterpartRole: 返品を希望する来店客
+        situation: 利用者は衣料品店の販売員。来店客が購入した商品を返品したいと持ってきたため、条件を確認して対応する。
+        goal: 購入時の状況と返品条件を確認し、返金か交換の手続きをする。
+        expressionFocus: 条件の確認、丁寧な説明、やわらかい断り方
+        display:
+          ja:
+            title: 返品対応
+            counterpart: 来店客
+            goal: 返品条件を確認し、返金か交換の手続きをする
+          en:
+            title: Handling a return
+            counterpart: Shopper
+            goal: Check the return conditions and process a refund or exchange
+          zh-Hans:
+            title: 处理退货
+            counterpart: 顾客
+            goal: 确认退货条件，办理退款或换货
+          ko:
+            title: 반품 대응
+            counterpart: 매장 고객
+            goal: 반품 조건을 확인하고 환불이나 교환을 처리한다
+        vocabulary:
+          - id: retail.receipt
+            ja: レシート
+            en: receipt
+            zh-Hans: 小票
+            ko: 영수증
+          - id: retail.refund
+            ja: 返金
+            en: refund
+            zh-Hans: 退款
+            ko: 환불
+          - id: retail.exchange
+            ja: 交換
+            en: exchange
+            zh-Hans: 换货
+            ko: 교환
+          - id: retail.return_policy
+            ja: 返品条件
+            en: return policy
+            zh-Hans: 退货规定
+            ko: 반품 규정
+      - sceneId: checkout_payment
+        counterpartRole: 会計をする来店客
+        situation: 利用者は雑貨店の販売員。レジで会計をし、支払い方法とポイントカードの有無を確認する。
+        goal: 支払い方法を確認し、正確に会計を済ませる。
+        expressionFocus: 金額の伝達、支払い方法の確認、お礼のあいさつ
+        display:
+          ja:
+            title: レジでの会計
+            counterpart: 来店客
+            goal: 支払い方法を確認し、正確に会計を済ませる
+          en:
+            title: Checkout at the register
+            counterpart: Shopper
+            goal: Confirm the payment method and complete the checkout accurately
+          zh-Hans:
+            title: 收银结账
+            counterpart: 顾客
+            goal: 确认付款方式，准确完成结账
+          ko:
+            title: 계산대 결제
+            counterpart: 매장 고객
+            goal: 결제 방법을 확인하고 정확하게 계산을 마친다
+        vocabulary:
+          - id: retail.change
+            ja: おつり
+            en: change
+            zh-Hans: 找零
+            ko: 거스름돈
+          - id: retail.points_card
+            ja: ポイントカード
+            en: points card
+            zh-Hans: 积分卡
+            ko: 포인트 카드
+          - id: retail.contactless_payment
+            ja: タッチ決済
+            en: contactless payment
+            zh-Hans: 非接触支付
+            ko: 비접촉 결제
+          - id: retail.shopping_bag
+            ja: レジ袋
+            en: shopping bag
+            zh-Hans: 购物袋
+            ko: 쇼핑백
+  food_service:
+    phase: 1
+    label: 飲食店スタッフ
+    allowedModes:
+      - business
+    restrictedTopics: 料理がアレルギー症状を起こさないかといった医学的な安全性の判断や保証は行わず、原材料情報の確認と伝達にとどめる。食中毒など健康被害の原因判断や補償額の確約も扱わない。
+    scenes:
+      - sceneId: seating_guests
+        counterpartRole: 来店した客
+        situation: 利用者は飲食店のホールスタッフ。来店客を出迎え、人数や予約の有無を確認して席へ案内する。
+        goal: 人数と予約の有無を確認し、希望に合う席へ丁寧に案内する。
+        expressionFocus: 出迎えのあいさつ、人数や希望の確認
+        display:
+          ja:
+            title: 席への案内
+            counterpart: 来店客
+            goal: 人数と予約の有無を確認し、希望に合う席へ丁寧に案内する
+          en:
+            title: Seating guests
+            counterpart: Restaurant guest
+            goal: Check the party size and reservation, then seat the guests politely
+          zh-Hans:
+            title: 引导入座
+            counterpart: 来店顾客
+            goal: 确认用餐人数和是否预订，礼貌地引导顾客入座
+          ko:
+            title: 자리 안내
+            counterpart: 방문 손님
+            goal: 인원과 예약 여부를 확인하고 원하는 자리로 정중하게 안내한다
+        vocabulary:
+          - id: food_service.party_size
+            ja: 人数
+            en: party size
+            zh-Hans: 用餐人数
+            ko: 인원수
+          - id: food_service.reservation_name
+            ja: 予約名
+            en: reservation name
+            zh-Hans: 预订人姓名
+            ko: 예약자명
+          - id: food_service.counter_seat
+            ja: カウンター席
+            en: counter seat
+            zh-Hans: 吧台座位
+            ko: 카운터석
+          - id: food_service.waiting_list
+            ja: 順番待ち
+            en: waiting list
+            zh-Hans: 排队等位
+            ko: 대기 명단
+      - sceneId: menu_explanation
+        counterpartRole: メニュー選びに迷っている来店客
+        situation: 利用者は飲食店のホールスタッフ。メニュー選びに迷っている客に、おすすめ料理や味付け、セット内容を説明する。
+        goal: 料理の特徴を分かりやすく説明し、客が注文を決められるよう手助けする。
+        expressionFocus: 料理の特徴の説明、おすすめの伝え方
+        display:
+          ja:
+            title: メニューの説明
+            counterpart: 来店客
+            goal: 料理の特徴を分かりやすく説明し、注文を決める手助けをする
+          en:
+            title: Explaining the menu
+            counterpart: Restaurant guest
+            goal: Describe the dishes clearly and help the guest decide what to order
+          zh-Hans:
+            title: 介绍菜单
+            counterpart: 来店顾客
+            goal: 清楚地介绍菜品特点，帮助顾客决定点什么
+          ko:
+            title: 메뉴 설명
+            counterpart: 방문 손님
+            goal: 요리의 특징을 알기 쉽게 설명하고 주문 결정을 돕는다
+        vocabulary:
+          - id: food_service.todays_special
+            ja: 本日のおすすめ
+            en: today's special
+            zh-Hans: 今日推荐
+            ko: 오늘의 추천 메뉴
+          - id: food_service.set_meal
+            ja: セットメニュー
+            en: set meal
+            zh-Hans: 套餐
+            ko: 세트 메뉴
+          - id: food_service.spiciness
+            ja: 辛さ
+            en: spiciness
+            zh-Hans: 辣度
+            ko: 매운 정도
+          - id: food_service.side_dish
+            ja: サイドメニュー
+            en: side dish
+            zh-Hans: 配菜
+            ko: 사이드 메뉴
+      - sceneId: allergy_check
+        counterpartRole: 特定の食材にアレルギーがあると申し出た来店客
+        situation: 利用者は飲食店のホールスタッフ。客から食材のアレルギーがあると申し出があり、厨房に原材料を確認して伝える。安全性の判断はしない。
+        goal: アレルギーの対象食材を聞き取り、厨房に確認した原材料情報を正確に伝える。
+        expressionFocus: 聞き取りと復唱、確認結果の正確な伝達
+        display:
+          ja:
+            title: アレルギーの確認
+            counterpart: 来店客
+            goal: 対象食材を聞き取り、厨房に確認した原材料を正確に伝える
+          en:
+            title: Checking for allergies
+            counterpart: Restaurant guest
+            goal: Ask about the guest's allergy and accurately relay ingredient details from the kitchen
+          zh-Hans:
+            title: 确认过敏信息
+            counterpart: 来店顾客
+            goal: 了解顾客的过敏食材，并准确转达向厨房确认的原材料信息
+          ko:
+            title: 알레르기 확인
+            counterpart: 방문 손님
+            goal: 알레르기 식재료를 확인하고 주방에서 확인한 원재료 정보를 정확히 전달한다
+        vocabulary:
+          - id: food_service.allergy
+            ja: アレルギー
+            en: allergy
+            zh-Hans: 过敏
+            ko: 알레르기
+          - id: food_service.ingredients
+            ja: 原材料
+            en: ingredients
+            zh-Hans: 原材料
+            ko: 원재료
+          - id: food_service.allergen_information
+            ja: アレルギー表示
+            en: allergen information
+            zh-Hans: 过敏原标识
+            ko: 알레르기 표시
+          - id: food_service.check_with_kitchen
+            ja: 厨房に確認する
+            en: check with the kitchen
+            zh-Hans: 向厨房确认
+            ko: 주방에 확인하다
+      - sceneId: taking_orders
+        counterpartRole: 注文を決めた来店客
+        situation: 利用者は飲食店のホールスタッフ。注文を受け、品切れの料理があれば代わりを提案し、最後に注文内容を復唱する。
+        goal: 注文を正確に受け、品切れ時は代わりを提案し、内容を復唱して確認する。
+        expressionFocus: 注文の受け方、代案の提案、復唱による確認
+        display:
+          ja:
+            title: 注文を受ける
+            counterpart: 来店客
+            goal: 注文を正確に受け、復唱して内容を確認する
+          en:
+            title: Taking orders
+            counterpart: Restaurant guest
+            goal: Take the order accurately, suggest alternatives if needed, and read it back
+          zh-Hans:
+            title: 点餐服务
+            counterpart: 来店顾客
+            goal: 准确记录点单，必要时推荐替代菜品，并复述确认
+          ko:
+            title: 주문 받기
+            counterpart: 방문 손님
+            goal: 주문을 정확히 받고 필요하면 대안을 제안하며 복창해 확인한다
+        vocabulary:
+          - id: food_service.order
+            ja: ご注文
+            en: order
+            zh-Hans: 点单
+            ko: 주문
+          - id: food_service.sold_out
+            ja: 品切れ
+            en: sold out
+            zh-Hans: 售罄
+            ko: 품절
+          - id: food_service.reading_back_order
+            ja: 注文の復唱
+            en: reading back the order
+            zh-Hans: 复述点单
+            ko: 주문 복창
+          - id: food_service.last_order
+            ja: ラストオーダー
+            en: last order
+            zh-Hans: 最后点单
+            ko: 라스트 오더
+      - sceneId: payment
+        counterpartRole: 食事を終えて会計に来た来店客
+        situation: 利用者は飲食店のレジ担当スタッフ。食事を終えた客の会計をし、支払い方法や別会計、領収書の希望を確認する。
+        goal: 金額を伝え、支払い方法や領収書の希望を確認して会計を丁寧に済ませる。
+        expressionFocus: 金額の伝え方、支払い方法の確認、見送りのあいさつ
+        display:
+          ja:
+            title: お会計
+            counterpart: 来店客
+            goal: 支払い方法や領収書の希望を確認し、会計を丁寧に済ませる
+          en:
+            title: Handling the bill
+            counterpart: Restaurant guest
+            goal: Tell the total, confirm payment method and receipt needs, and settle the bill politely
+          zh-Hans:
+            title: 结账
+            counterpart: 来店顾客
+            goal: 确认付款方式和是否需要收据，礼貌地完成结账
+          ko:
+            title: 계산
+            counterpart: 방문 손님
+            goal: 결제 방법과 영수증 필요 여부를 확인하고 정중하게 계산을 마친다
+        vocabulary:
+          - id: food_service.bill
+            ja: お会計
+            en: bill
+            zh-Hans: 结账
+            ko: 계산
+          - id: food_service.separate_checks
+            ja: 別会計
+            en: separate checks
+            zh-Hans: 分开结账
+            ko: 따로 계산
+          - id: food_service.card_payment
+            ja: カード払い
+            en: card payment
+            zh-Hans: 刷卡支付
+            ko: 카드 결제
+          - id: food_service.receipt
+            ja: 領収書
+            en: receipt
+            zh-Hans: 收据
+            ko: 영수증
+  nurse_caregiver:
+    phase: 1
+    label: 看護・介護職
+    allowedModes:
+      - business
+    restrictedTopics: 病名の診断、症状の医学的な評価、薬の種類・用法・用量の説明や指示、治療方針などの医療的判断は一切扱わない。患者・利用者の病歴や個人情報を必要以上に聞き出さない。
+    scenes:
+      - sceneId: reception_desk
+        counterpartRole: 来院した患者
+        situation: 利用者は病院の受付担当。来院した患者の予約を確認し、保険証の提示や問診票の記入をお願いして待合室へ案内する。
+        goal: 予約を確認し、必要な書類の提出をお願いして、待合室へ丁寧に案内する。
+        expressionFocus: 丁寧な依頼、手順の案内
+        display:
+          ja:
+            title: 受付対応
+            counterpart: 患者
+            goal: 予約を確認し、必要書類をお願いして待合室へ案内する
+          en:
+            title: Front desk reception
+            counterpart: Patient
+            goal: Confirm the appointment, request the forms, and show the patient to the waiting room
+          zh-Hans:
+            title: 前台接待
+            counterpart: 患者
+            goal: 确认预约，请患者提交所需材料，并引导至候诊室
+          ko:
+            title: 접수 응대
+            counterpart: 환자
+            goal: 예약을 확인하고 필요한 서류를 요청한 뒤 대기실로 안내한다
+        vocabulary:
+          - id: nurse_caregiver.appointment
+            ja: 予約
+            en: appointment
+            zh-Hans: 预约
+            ko: 예약
+          - id: nurse_caregiver.insurance_card
+            ja: 保険証
+            en: insurance card
+            zh-Hans: 医保卡
+            ko: 건강보험증
+          - id: nurse_caregiver.intake_form
+            ja: 問診票
+            en: intake form
+            zh-Hans: 问诊表
+            ko: 문진표
+          - id: nurse_caregiver.waiting_room
+            ja: 待合室
+            en: waiting room
+            zh-Hans: 候诊室
+            ko: 대기실
+      - sceneId: wellbeing_check
+        counterpartRole: 介護施設の利用者
+        situation: 利用者は介護施設の職員。朝の声かけで利用者の体調や食欲、睡眠の様子を聞き取り、気になる点は看護師に伝えると説明する。
+        goal: 体調や生活の様子を丁寧に聞き取り、必要に応じて看護師に伝えることを説明する。
+        expressionFocus: やさしい声かけ、聞き取りとあいづち
+        display:
+          ja:
+            title: 体調の聞き取り
+            counterpart: 施設の利用者
+            goal: 体調や生活の様子を丁寧に聞き取り、看護師に伝えることを説明する
+          en:
+            title: Checking in on how they feel
+            counterpart: Care facility resident
+            goal: Gently ask how the resident is doing and explain that you will pass it on to a nurse
+          zh-Hans:
+            title: 询问身体状况
+            counterpart: 养老机构的老人
+            goal: 耐心询问身体和生活情况，并说明会转告护士
+          ko:
+            title: 컨디션 확인
+            counterpart: 시설 이용자
+            goal: 몸 상태와 생활 모습을 정중하게 묻고 간호사에게 전달한다고 설명한다
+        vocabulary:
+          - id: nurse_caregiver.physical_condition
+            ja: 体調
+            en: physical condition
+            zh-Hans: 身体状况
+            ko: 몸 상태
+          - id: nurse_caregiver.appetite
+            ja: 食欲
+            en: appetite
+            zh-Hans: 食欲
+            ko: 식욕
+          - id: nurse_caregiver.sleep
+            ja: 睡眠
+            en: sleep
+            zh-Hans: 睡眠
+            ko: 수면
+          - id: nurse_caregiver.body_temperature
+            ja: 体温
+            en: body temperature
+            zh-Hans: 体温
+            ko: 체온
+      - sceneId: daily_care_explanation
+        counterpartRole: 介護施設の利用者
+        situation: 利用者は介護施設の職員。入浴や食事の介助を始める前に、これから行う手順を利用者に分かりやすく説明し、同意を得る。
+        goal: 介助の手順を分かりやすく説明し、利用者の希望を確認して同意を得る。
+        expressionFocus: 手順の説明、希望の確認、安心させる声かけ
+        display:
+          ja:
+            title: 介助の説明
+            counterpart: 施設の利用者
+            goal: 介助の手順を分かりやすく説明し、希望を確認して同意を得る
+          en:
+            title: Explaining daily care
+            counterpart: Care facility resident
+            goal: Explain the care steps clearly, check the resident's wishes, and get their consent
+          zh-Hans:
+            title: 说明生活护理
+            counterpart: 养老机构的老人
+            goal: 清楚说明护理步骤，确认老人的意愿并征得同意
+          ko:
+            title: 돌봄 설명
+            counterpart: 시설 이용자
+            goal: 돌봄 절차를 알기 쉽게 설명하고 희망을 확인해 동의를 얻는다
+        vocabulary:
+          - id: nurse_caregiver.bathing_assistance
+            ja: 入浴介助
+            en: bathing assistance
+            zh-Hans: 协助洗浴
+            ko: 목욕 보조
+          - id: nurse_caregiver.mealtime_assistance
+            ja: 食事介助
+            en: mealtime assistance
+            zh-Hans: 协助进食
+            ko: 식사 보조
+          - id: nurse_caregiver.wheelchair
+            ja: 車椅子
+            en: wheelchair
+            zh-Hans: 轮椅
+            ko: 휠체어
+          - id: nurse_caregiver.handrail
+            ja: 手すり
+            en: handrail
+            zh-Hans: 扶手
+            ko: 손잡이
+      - sceneId: shift_handover
+        counterpartRole: 次の勤務帯を担当する同僚
+        situation: 利用者は介護施設の夜勤職員。勤務の終わりに、日勤の同僚へ利用者の様子や注意事項を記録に沿って申し送る。
+        goal: 記録に沿って利用者の様子と注意事項を簡潔に伝え、同僚の質問に答える。
+        expressionFocus: 簡潔な報告、事実と伝聞の区別
+        display:
+          ja:
+            title: 申し送り
+            counterpart: 同僚
+            goal: 記録に沿って利用者の様子と注意事項を簡潔に伝える
+          en:
+            title: Shift handover
+            counterpart: Coworker
+            goal: Briefly pass on residents' status and points to note based on the care record
+          zh-Hans:
+            title: 交接班
+            counterpart: 同事
+            goal: 根据护理记录简要转达老人的情况和注意事项
+          ko:
+            title: 인수인계
+            counterpart: 동료
+            goal: 기록에 따라 이용자의 상태와 주의 사항을 간결하게 전달한다
+        vocabulary:
+          - id: nurse_caregiver.handover
+            ja: 申し送り
+            en: handover
+            zh-Hans: 交接班
+            ko: 인수인계
+          - id: nurse_caregiver.care_record
+            ja: 介護記録
+            en: care record
+            zh-Hans: 护理记录
+            ko: 케어 기록
+          - id: nurse_caregiver.night_shift
+            ja: 夜勤
+            en: night shift
+            zh-Hans: 夜班
+            ko: 야간 근무
+          - id: nurse_caregiver.points_to_note
+            ja: 注意事項
+            en: points to note
+            zh-Hans: 注意事项
+            ko: 주의 사항
+      - sceneId: family_contact
+        counterpartRole: 施設利用者の家族
+        situation: 利用者は介護施設の職員。利用者の家族に電話をかけ、面会や送迎の日程、持ち物について連絡し、都合を調整する。
+        goal: 面会や送迎の日程と持ち物を分かりやすく伝え、家族の都合に合わせて調整する。
+        expressionFocus: 電話での丁寧な連絡、日程の調整
+        display:
+          ja:
+            title: 家族への予定連絡
+            counterpart: 利用者の家族
+            goal: 面会や送迎の日程と持ち物を伝え、家族の都合に合わせて調整する
+          en:
+            title: Contacting family about schedules
+            counterpart: Resident's family member
+            goal: Share visit and transport schedules and items to bring, and adjust to the family's needs
+          zh-Hans:
+            title: 联系家属安排日程
+            counterpart: 老人的家属
+            goal: 告知探视和接送日程及携带物品，并根据家属的时间进行调整
+          ko:
+            title: 가족에게 일정 연락
+            counterpart: 이용자 가족
+            goal: 면회와 송영 일정, 준비물을 전하고 가족 사정에 맞춰 조율한다
+        vocabulary:
+          - id: nurse_caregiver.visiting_hours
+            ja: 面会時間
+            en: visiting hours
+            zh-Hans: 探视时间
+            ko: 면회 시간
+          - id: nurse_caregiver.pick_up_and_drop_off
+            ja: 送迎
+            en: pick-up and drop-off
+            zh-Hans: 接送
+            ko: 송영
+          - id: nurse_caregiver.items_to_bring
+            ja: 持ち物
+            en: items to bring
+            zh-Hans: 携带物品
+            ko: 준비물
+          - id: nurse_caregiver.schedule_adjustment
+            ja: 日程調整
+            en: schedule adjustment
+            zh-Hans: 日程安排
+            ko: 일정 조율
+  student_job_seeker:
+    phase: 1
+    label: 学生・就職活動
+    allowedModes:
+      - business
+    restrictedTopics: ビザや在留資格の可否、労働条件の法的な判断、選考の合否の予測や保証は扱わない。家族構成や思想信条など選考で聞くべきでない個人情報を聞き出さない。
+    scenes:
+      - sceneId: job_interview
+        counterpartRole: 企業の採用面接官
+        situation: 利用者は就職活動中の学生。企業の一次面接で、面接官から志望動機や長所、将来の目標について質問される。
+        goal: 志望動機や強みを具体例を交えて分かりやすく伝え、面接官の質問に的確に答える。
+        expressionFocus: 簡潔で論理的な受け答え、具体例の示し方
+        display:
+          ja:
+            title: 採用面接
+            counterpart: 面接官
+            goal: 志望動機や強みを具体例を交えて伝え、質問に的確に答える
+          en:
+            title: Job interview
+            counterpart: Interviewer
+            goal: Explain your motivation and strengths with examples and answer questions clearly
+          zh-Hans:
+            title: 求职面试
+            counterpart: 面试官
+            goal: 结合具体例子说明求职动机和优势，准确回答提问
+          ko:
+            title: 채용 면접
+            counterpart: 면접관
+            goal: 지원 동기와 강점을 구체적인 예와 함께 전하고 질문에 정확히 답한다
+        vocabulary:
+          - id: student_job_seeker.reason_for_applying
+            ja: 志望動機
+            en: reason for applying
+            zh-Hans: 求职动机
+            ko: 지원 동기
+          - id: student_job_seeker.strength
+            ja: 長所
+            en: strength
+            zh-Hans: 优点
+            ko: 장점
+          - id: student_job_seeker.career_goal
+            ja: 将来の目標
+            en: career goal
+            zh-Hans: 职业目标
+            ko: 커리어 목표
+          - id: student_job_seeker.company_research
+            ja: 企業研究
+            en: company research
+            zh-Hans: 企业调研
+            ko: 기업 분석
+      - sceneId: self_introduction
+        counterpartRole: 会社説明会の座談会に参加している先輩社員
+        situation: 利用者は就職活動中の学生。会社説明会の後の座談会で、先輩社員に専攻や学生時代の活動を含めて自己紹介をする。
+        goal: 専攻や打ち込んできた活動を簡潔に紹介し、会話のきっかけを作る。
+        expressionFocus: 簡潔な自己紹介、相手への質問
+        display:
+          ja:
+            title: 自己紹介
+            counterpart: 先輩社員
+            goal: 専攻や打ち込んできた活動を簡潔に紹介し、会話のきっかけを作る
+          en:
+            title: Introducing yourself
+            counterpart: Senior employee
+            goal: Briefly introduce your major and activities to start a conversation
+          zh-Hans:
+            title: 自我介绍
+            counterpart: 前辈员工
+            goal: 简要介绍自己的专业和投入过的活动，打开话题
+          ko:
+            title: 자기소개
+            counterpart: 선배 사원
+            goal: 전공과 열중해 온 활동을 간결하게 소개하고 대화의 계기를 만든다
+        vocabulary:
+          - id: student_job_seeker.major
+            ja: 専攻
+            en: major
+            zh-Hans: 专业
+            ko: 전공
+          - id: student_job_seeker.year_of_study
+            ja: 学年
+            en: year of study
+            zh-Hans: 年级
+            ko: 학년
+          - id: student_job_seeker.club_activities
+            ja: サークル活動
+            en: club activities
+            zh-Hans: 社团活动
+            ko: 동아리 활동
+          - id: student_job_seeker.hobby
+            ja: 趣味
+            en: hobby
+            zh-Hans: 爱好
+            ko: 취미
+      - sceneId: internship_report
+        counterpartRole: インターン先で指導を担当する先輩社員
+        situation: 利用者はインターン中の学生。指導担当の先輩社員に、任された作業の進捗と困っている点を報告し、助言を求める。
+        goal: 作業の進捗と課題を簡潔に報告し、次に取るべき行動を確認する。
+        expressionFocus: 結論から話す報告、相談の切り出し方
+        display:
+          ja:
+            title: インターン先での報告
+            counterpart: 指導担当の先輩
+            goal: 作業の進捗と課題を簡潔に報告し、次の行動を確認する
+          en:
+            title: Reporting at an internship
+            counterpart: Internship mentor
+            goal: Report progress and issues concisely and confirm your next steps
+          zh-Hans:
+            title: 实习工作汇报
+            counterpart: 带教前辈
+            goal: 简要汇报工作进度和问题，确认下一步行动
+          ko:
+            title: 인턴십 보고
+            counterpart: 담당 선배
+            goal: 업무 진행 상황과 과제를 간결하게 보고하고 다음 행동을 확인한다
+        vocabulary:
+          - id: student_job_seeker.progress
+            ja: 進捗
+            en: progress
+            zh-Hans: 进度
+            ko: 진행 상황
+          - id: student_job_seeker.deadline
+            ja: 締め切り
+            en: deadline
+            zh-Hans: 截止日期
+            ko: 마감
+          - id: student_job_seeker.report
+            ja: 報告書
+            en: report
+            zh-Hans: 报告
+            ko: 보고서
+          - id: student_job_seeker.feedback
+            ja: フィードバック
+            en: feedback
+            zh-Hans: 反馈
+            ko: 피드백
+      - sceneId: study_abroad_consultation
+        counterpartRole: 留学先の大学の担当教員
+        situation: 利用者は海外の大学に留学中の学生。担当教員のオフィスアワーを訪ね、履修科目の選び方や課題の進め方について相談する。
+        goal: 自分の状況と悩みを具体的に説明し、履修や課題について助言をもらう。
+        expressionFocus: 丁寧な相談の切り出し、状況の具体的な説明
+        display:
+          ja:
+            title: 留学先での相談
+            counterpart: 担当教員
+            goal: 状況と悩みを具体的に説明し、履修や課題について助言をもらう
+          en:
+            title: Consulting a professor abroad
+            counterpart: Professor
+            goal: Explain your situation clearly and get advice on courses and assignments
+          zh-Hans:
+            title: 留学期间的咨询
+            counterpart: 指导老师
+            goal: 具体说明自己的情况和困惑，就选课和作业获得建议
+          ko:
+            title: 유학지에서의 상담
+            counterpart: 담당 교수
+            goal: 상황과 고민을 구체적으로 설명하고 수강과 과제에 대한 조언을 받는다
+        vocabulary:
+          - id: student_job_seeker.course_registration
+            ja: 履修登録
+            en: course registration
+            zh-Hans: 选课
+            ko: 수강 신청
+          - id: student_job_seeker.credit
+            ja: 単位
+            en: credit
+            zh-Hans: 学分
+            ko: 학점
+          - id: student_job_seeker.office_hours
+            ja: オフィスアワー
+            en: office hours
+            zh-Hans: 答疑时间
+            ko: 면담 시간
+          - id: student_job_seeker.assignment
+            ja: 課題
+            en: assignment
+            zh-Hans: 作业
+            ko: 과제
+      - sceneId: alumni_visit
+        counterpartRole: 志望企業で働いている大学の先輩
+        situation: 利用者は就職活動中の学生。志望企業で働く大学の先輩を訪ね、仕事内容や働き方、職場の雰囲気について話を聞く。
+        goal: 事前に準備した質問をして仕事の実情を聞き出し、時間を割いてもらったお礼を伝える。
+        expressionFocus: 質問の仕方、お礼の伝え方
+        display:
+          ja:
+            title: OB・OG訪問
+            counterpart: 大学の先輩
+            goal: 準備した質問で仕事の実情を聞き、時間を割いてもらったお礼を伝える
+          en:
+            title: Visiting a graduate
+            counterpart: Graduate of your university
+            goal: Ask prepared questions about the job and thank them for their time
+          zh-Hans:
+            title: 拜访校友前辈
+            counterpart: 大学前辈
+            goal: 用准备好的问题了解工作实际情况，并感谢对方抽出时间
+          ko:
+            title: 선배 방문
+            counterpart: 대학 선배
+            goal: 준비한 질문으로 업무의 실제를 듣고 시간을 내준 데 감사를 전한다
+        vocabulary:
+          - id: student_job_seeker.job_duties
+            ja: 業務内容
+            en: job duties
+            zh-Hans: 工作内容
+            ko: 업무 내용
+          - id: student_job_seeker.company_culture
+            ja: 社風
+            en: company culture
+            zh-Hans: 企业文化
+            ko: 기업 문화
+          - id: student_job_seeker.work_style
+            ja: 働き方
+            en: work style
+            zh-Hans: 工作方式
+            ko: 근무 방식
+          - id: student_job_seeker.career_path
+            ja: キャリアパス
+            en: career path
+            zh-Hans: 职业发展路径
+            ko: 커리어 패스
+  manager:
+    phase: 2
+    label: 管理職
+    allowedModes:
+      - business
+    restrictedTopics: 解雇・懲戒・残業代など労働法上の判断や人事に関する法的助言、部下の健康状態やメンタルヘルスの医学的判断は扱わない。部下の私生活に関する個人情報を必要以上に聞き出さない。
+    scenes:
+      - sceneId: one_on_one
+        counterpartRole: チームの部下
+        situation: 利用者はチームを率いる管理職。定例の1on1ミーティングで、部下から業務の状況や困っていること、今後のキャリアの希望を聞く。
+        goal: 部下の話を傾聴して状況と希望を引き出し、必要な支援を一緒に決める。
+        expressionFocus: 傾聴とあいづち、開かれた質問
+        display:
+          ja:
+            title: 1on1ミーティング
+            counterpart: 部下
+            goal: 部下の話を傾聴して状況と希望を引き出し、必要な支援を決める
+          en:
+            title: One-on-one meeting
+            counterpart: Team member
+            goal: Listen actively, draw out the team member's situation and wishes, and agree on support
+          zh-Hans:
+            title: 一对一面谈
+            counterpart: 下属
+            goal: 倾听下属，了解其现状和期望，共同确定所需支持
+          ko:
+            title: 원온원 미팅
+            counterpart: 팀원
+            goal: 팀원의 이야기를 경청해 상황과 희망을 듣고 필요한 지원을 정한다
+        vocabulary:
+          - id: manager.one_on_one_meeting
+            ja: 1on1ミーティング
+            en: one-on-one meeting
+            zh-Hans: 一对一面谈
+            ko: 원온원 미팅
+          - id: manager.workload
+            ja: 業務量
+            en: workload
+            zh-Hans: 工作量
+            ko: 업무량
+          - id: manager.support
+            ja: サポート
+            en: support
+            zh-Hans: 支持
+            ko: 지원
+          - id: manager.career_development
+            ja: キャリア開発
+            en: career development
+            zh-Hans: 职业发展
+            ko: 경력 개발
+      - sceneId: goal_setting
+        counterpartRole: チームの部下
+        situation: 利用者はチームを率いる管理職。新しい四半期の始めに、部下と話し合って具体的な目標と達成基準、優先順位を決める。
+        goal: チームの方針を伝え、部下と合意したうえで測定可能な目標と優先順位を決める。
+        expressionFocus: 方針の説明、合意形成、具体化を促す質問
+        display:
+          ja:
+            title: 目標設定
+            counterpart: 部下
+            goal: チームの方針を伝え、部下と合意して測定可能な目標を決める
+          en:
+            title: Setting goals
+            counterpart: Team member
+            goal: Share the team's direction and agree on measurable goals and priorities
+          zh-Hans:
+            title: 设定目标
+            counterpart: 下属
+            goal: 传达团队方针，与下属达成一致，确定可衡量的目标
+          ko:
+            title: 목표 설정
+            counterpart: 팀원
+            goal: 팀의 방침을 전하고 팀원과 합의해 측정 가능한 목표를 정한다
+        vocabulary:
+          - id: manager.numerical_target
+            ja: 数値目標
+            en: numerical target
+            zh-Hans: 量化目标
+            ko: 수치 목표
+          - id: manager.quarter
+            ja: 四半期
+            en: quarter
+            zh-Hans: 季度
+            ko: 분기
+          - id: manager.priority
+            ja: 優先順位
+            en: priority
+            zh-Hans: 优先级
+            ko: 우선순위
+          - id: manager.success_criteria
+            ja: 達成基準
+            en: success criteria
+            zh-Hans: 达成标准
+            ko: 달성 기준
+      - sceneId: performance_review
+        counterpartRole: 評価面談を受ける部下
+        situation: 利用者はチームを率いる管理職。期末の評価面談で、部下に今期の成果と改善点を伝え、部下の自己評価も聞く。
+        goal: 評価基準に沿って成果と改善点を具体的に伝え、部下の考えを聞いて次期につなげる。
+        expressionFocus: 具体的で前向きなフィードバック、相手の意見の確認
+        display:
+          ja:
+            title: 評価面談
+            counterpart: 部下
+            goal: 評価基準に沿って成果と改善点を伝え、部下の考えを聞いて次期につなげる
+          en:
+            title: Performance review
+            counterpart: Team member
+            goal: Give specific feedback on results and areas to improve, and hear the team member's view
+          zh-Hans:
+            title: 绩效面谈
+            counterpart: 下属
+            goal: 按照评估标准反馈成果和改进点，听取下属意见并规划下一期
+          ko:
+            title: 평가 면담
+            counterpart: 팀원
+            goal: 평가 기준에 따라 성과와 개선점을 전하고 팀원의 생각을 들어 다음 기로 잇는다
+        vocabulary:
+          - id: manager.performance_review
+            ja: 人事評価
+            en: performance review
+            zh-Hans: 绩效考核
+            ko: 인사 평가
+          - id: manager.achievement
+            ja: 成果
+            en: achievement
+            zh-Hans: 成果
+            ko: 성과
+          - id: manager.area_for_improvement
+            ja: 改善点
+            en: area for improvement
+            zh-Hans: 改进点
+            ko: 개선점
+          - id: manager.evaluation_criteria
+            ja: 評価基準
+            en: evaluation criteria
+            zh-Hans: 评估标准
+            ko: 평가 기준
+      - sceneId: team_meeting_facilitation
+        counterpartRole: チーム会議に参加している部下
+        situation: 利用者はチームを率いる管理職。週次のチーム会議の進行役として、議題を順に進め、意見を引き出し、次のアクションを決める。
+        goal: 議題に沿って会議を進め、参加者の意見を引き出して担当と期限を決める。
+        expressionFocus: 会議進行の定型表現、発言の促し方、まとめ方
+        display:
+          ja:
+            title: チーム会議の進行
+            counterpart: チームメンバー
+            goal: 議題に沿って会議を進め、意見を引き出して担当と期限を決める
+          en:
+            title: Running a team meeting
+            counterpart: Team member
+            goal: Run the meeting by the agenda, draw out opinions, and assign owners and deadlines
+          zh-Hans:
+            title: 主持团队会议
+            counterpart: 团队成员
+            goal: 按议程推进会议，听取意见并确定负责人和期限
+          ko:
+            title: 팀 회의 진행
+            counterpart: 팀원
+            goal: 안건에 따라 회의를 진행하고 의견을 끌어내 담당자와 기한을 정한다
+        vocabulary:
+          - id: manager.agenda
+            ja: 議題
+            en: agenda
+            zh-Hans: 议程
+            ko: 안건
+          - id: manager.meeting_minutes
+            ja: 議事録
+            en: meeting minutes
+            zh-Hans: 会议纪要
+            ko: 회의록
+          - id: manager.facilitator
+            ja: 進行役
+            en: facilitator
+            zh-Hans: 主持人
+            ko: 진행자
+          - id: manager.action_item
+            ja: アクションアイテム
+            en: action item
+            zh-Hans: 行动项
+            ko: 액션 아이템
+      - sceneId: executive_report
+        counterpartRole: 経営層の役員
+        situation: 利用者は部門を率いる管理職。経営会議で役員に部門の業績と課題を報告し、来期の予算と人員計画の承認を求める。
+        goal: 業績と課題を要点から簡潔に報告し、根拠を示して予算と人員計画の承認を得る。
+        expressionFocus: 結論から話す報告、根拠を示した提案
+        display:
+          ja:
+            title: 経営層への報告
+            counterpart: 役員
+            goal: 業績と課題を簡潔に報告し、根拠を示して予算の承認を得る
+          en:
+            title: Reporting to executives
+            counterpart: Executive
+            goal: Report results and issues concisely and gain approval for the budget with clear reasons
+          zh-Hans:
+            title: 向管理层汇报
+            counterpart: 高管
+            goal: 简明汇报业绩和问题，提供依据并获得预算审批
+          ko:
+            title: 경영진 보고
+            counterpart: 임원
+            goal: 실적과 과제를 간결하게 보고하고 근거를 제시해 예산 승인을 받는다
+        vocabulary:
+          - id: manager.business_performance
+            ja: 業績
+            en: business performance
+            zh-Hans: 业绩
+            ko: 실적
+          - id: manager.budget
+            ja: 予算
+            en: budget
+            zh-Hans: 预算
+            ko: 예산
+          - id: manager.staffing_plan
+            ja: 人員計画
+            en: staffing plan
+            zh-Hans: 人员规划
+            ko: 인력 계획
+          - id: manager.approval
+            ja: 承認
+            en: approval
+            zh-Hans: 审批
+            ko: 승인
+  marketing:
+    phase: 2
+    label: マーケティング・広報
+    allowedModes:
+      - business
+    restrictedTopics: 広告表現が法令に適合するかの法的判断、未公表の業績や株価に影響する情報の開示、消費者の個人情報の取得は扱わない。
+    scenes:
+      - sceneId: campaign_proposal
+        counterpartRole: マーケティング部の上司
+        situation: 利用者はマーケティング担当者。新商品の販促キャンペーンの企画を上司に提案し、承認を得ようとしている。
+        goal: 企画の狙い・ターゲット・予算を説明し、上司の質問に答えて承認を得る。
+        expressionFocus: 提案の切り出し、根拠の説明、質問への応答
+        display:
+          ja:
+            title: キャンペーン企画の提案
+            counterpart: 上司
+            goal: 企画の狙いと予算を説明し、上司の承認を得る
+          en:
+            title: Pitching a campaign plan
+            counterpart: Manager
+            goal: Explain the campaign's aims and budget and get your manager's approval
+          zh-Hans:
+            title: 提出营销活动方案
+            counterpart: 上司
+            goal: 说明方案的目的和预算，获得上司的批准
+          ko:
+            title: 캠페인 기획 제안
+            counterpart: 상사
+            goal: 기획 의도와 예산을 설명하고 상사의 승인을 받는다
+        vocabulary:
+          - id: marketing.target_audience
+            ja: ターゲット層
+            en: target audience
+            zh-Hans: 目标受众
+            ko: 타깃층
+          - id: marketing.campaign
+            ja: キャンペーン
+            en: campaign
+            zh-Hans: 营销活动
+            ko: 캠페인
+          - id: marketing.budget
+            ja: 予算
+            en: budget
+            zh-Hans: 预算
+            ko: 예산
+          - id: marketing.kpi
+            ja: KPI
+            en: KPI
+            zh-Hans: 关键绩效指标
+            ko: 핵심 성과 지표
+      - sceneId: agency_meeting
+        counterpartRole: 広告代理店の担当者
+        situation: 利用者は企業のマーケティング担当者。広告代理店の担当者と、広告制作物の方向性と納期について打ち合わせをする。
+        goal: 制作物への要望と修正点を伝え、見積もりと納期を確認して合意する。
+        expressionFocus: 要望の伝達、条件の確認、合意の取り付け
+        display:
+          ja:
+            title: 広告代理店との打ち合わせ
+            counterpart: 広告代理店の担当者
+            goal: 制作物への要望を伝え、見積もりと納期に合意する
+          en:
+            title: Meeting with the ad agency
+            counterpart: Ad agency representative
+            goal: Share your requests for the creative and agree on the estimate and deadline
+          zh-Hans:
+            title: 与广告代理商开会
+            counterpart: 广告代理商负责人
+            goal: 提出对创意的要求，并就报价和交付期限达成一致
+          ko:
+            title: 광고 대행사와의 회의
+            counterpart: 광고 대행사 담당자
+            goal: 제작물에 대한 요청을 전달하고 견적과 납기에 합의한다
+        vocabulary:
+          - id: marketing.creative
+            ja: クリエイティブ
+            en: creative
+            zh-Hans: 创意
+            ko: 크리에이티브
+          - id: marketing.estimate
+            ja: 見積もり
+            en: estimate
+            zh-Hans: 报价
+            ko: 견적
+          - id: marketing.deadline
+            ja: 納期
+            en: deadline
+            zh-Hans: 交付期限
+            ko: 납기
+          - id: marketing.revision
+            ja: 修正
+            en: revision
+            zh-Hans: 修改
+            ko: 수정
+      - sceneId: press_interview
+        counterpartRole: 業界紙の記者
+        situation: 利用者は企業の広報担当者。新サービスの発表後、記者から取材を受け、公表済みの情報をもとに質問に答える。
+        goal: 新サービスの特徴を分かりやすく説明し、未公表の内容は丁寧に回答を控える。
+        expressionFocus: 簡潔な説明、回答を控える丁寧な言い回し
+        display:
+          ja:
+            title: 記者の取材対応
+            counterpart: 記者
+            goal: 新サービスの特徴を説明し、未公表の内容は丁寧に回答を控える
+          en:
+            title: Handling a press interview
+            counterpart: Reporter
+            goal: Explain the new service clearly and politely decline to discuss unannounced details
+          zh-Hans:
+            title: 接受记者采访
+            counterpart: 记者
+            goal: 清楚说明新服务的特点，对未公开内容礼貌地暂不回答
+          ko:
+            title: 기자 취재 응대
+            counterpart: 기자
+            goal: 새 서비스의 특징을 설명하고 미공개 내용은 정중하게 답변을 삼간다
+        vocabulary:
+          - id: marketing.press_release
+            ja: プレスリリース
+            en: press release
+            zh-Hans: 新闻稿
+            ko: 보도자료
+          - id: marketing.interview_request
+            ja: 取材依頼
+            en: interview request
+            zh-Hans: 采访请求
+            ko: 취재 요청
+          - id: marketing.announcement
+            ja: 発表
+            en: announcement
+            zh-Hans: 发布
+            ko: 발표
+          - id: marketing.spokesperson
+            ja: 広報担当者
+            en: spokesperson
+            zh-Hans: 新闻发言人
+            ko: 홍보 담당자
+      - sceneId: social_media_policy
+        counterpartRole: 広報部の上司
+        situation: 利用者は企業の SNS 運用担当者。上司と、公式アカウントの今後の投稿方針と炎上時の対応方針について議論する。
+        goal: 投稿方針についての自分の意見を述べ、上司と方針をすり合わせる。
+        expressionFocus: 意見の表明、賛否の伝え方、論点の整理
+        display:
+          ja:
+            title: SNS 運用方針の議論
+            counterpart: 上司
+            goal: 投稿方針について意見を述べ、上司と方針をすり合わせる
+          en:
+            title: Discussing social media policy
+            counterpart: Manager
+            goal: Share your views on the posting policy and align with your manager
+          zh-Hans:
+            title: 讨论社交媒体运营方针
+            counterpart: 上司
+            goal: 就发布方针发表意见，并与上司统一方针
+          ko:
+            title: SNS 운영 방침 논의
+            counterpart: 상사
+            goal: 게시 방침에 대한 의견을 말하고 상사와 방침을 조율한다
+        vocabulary:
+          - id: marketing.engagement
+            ja: エンゲージメント
+            en: engagement
+            zh-Hans: 互动率
+            ko: 참여도
+          - id: marketing.posting_frequency
+            ja: 投稿頻度
+            en: posting frequency
+            zh-Hans: 发布频率
+            ko: 게시 빈도
+          - id: marketing.brand_image
+            ja: ブランドイメージ
+            en: brand image
+            zh-Hans: 品牌形象
+            ko: 브랜드 이미지
+          - id: marketing.online_backlash
+            ja: 炎上
+            en: online backlash
+            zh-Hans: 舆论风波
+            ko: 온라인 논란
+      - sceneId: launch_presentation
+        counterpartRole: 営業部の担当者
+        situation: 利用者はマーケティング担当者。社内会議で営業部に向けて、新商品の発売に合わせたプロモーション計画をプレゼンする。
+        goal: プロモーション計画の要点を説明し、営業部からの質問や懸念に答える。
+        expressionFocus: プレゼンの構成、データの説明、質疑応答
+        display:
+          ja:
+            title: 発売プロモーションの社内プレゼン
+            counterpart: 営業部の担当者
+            goal: プロモーション計画を説明し、営業部の質問に答える
+          en:
+            title: Presenting a launch plan
+            counterpart: Sales team member
+            goal: Present the launch promotion plan and answer questions from the sales team
+          zh-Hans:
+            title: 新品上市推广计划内部汇报
+            counterpart: 销售部负责人
+            goal: 说明推广计划，并回答销售部的提问
+          ko:
+            title: 출시 프로모션 사내 발표
+            counterpart: 영업부 담당자
+            goal: 프로모션 계획을 설명하고 영업부의 질문에 답한다
+        vocabulary:
+          - id: marketing.product_launch
+            ja: 発売
+            en: product launch
+            zh-Hans: 上市
+            ko: 출시
+          - id: marketing.sales_promotion
+            ja: 販促
+            en: sales promotion
+            zh-Hans: 促销
+            ko: 판촉
+          - id: marketing.market_share
+            ja: 市場シェア
+            en: market share
+            zh-Hans: 市场份额
+            ko: 시장 점유율
+          - id: marketing.sales_target
+            ja: 販売目標
+            en: sales target
+            zh-Hans: 销售目标
+            ko: 판매 목표
+  customer_support:
+    phase: 2
+    label: カスタマーサポート
+    allowedModes:
+      - business
+    restrictedTopics: 法的責任の有無の判断、規定外の返金や補償額の確約、クレジットカード番号やパスワードなど本人確認に不要な個人情報の聞き取りは扱わない。
+    scenes:
+      - sceneId: product_inquiry
+        counterpartRole: 家電製品を購入した顧客
+        situation: 利用者はカスタマーサポートの担当者。購入した製品が正しく動かないという顧客からの問い合わせを電話で受ける。
+        goal: 注文番号や型番を確認し、不具合の状況を正確に聞き取る。
+        expressionFocus: 丁寧な聞き取り、復唱による確認
+        display:
+          ja:
+            title: 製品の問い合わせ対応
+            counterpart: 顧客
+            goal: 注文番号や型番を確認し、不具合の状況を聞き取る
+          en:
+            title: Handling a product inquiry
+            counterpart: Customer
+            goal: Confirm the order and model numbers and find out exactly what the problem is
+          zh-Hans:
+            title: 处理产品咨询
+            counterpart: 顾客
+            goal: 确认订单号和型号，准确了解故障情况
+          ko:
+            title: 제품 문의 응대
+            counterpart: 고객
+            goal: 주문 번호와 모델명을 확인하고 불량 상황을 정확히 파악한다
+        vocabulary:
+          - id: customer_support.inquiry
+            ja: お問い合わせ
+            en: inquiry
+            zh-Hans: 咨询
+            ko: 문의
+          - id: customer_support.order_number
+            ja: 注文番号
+            en: order number
+            zh-Hans: 订单号
+            ko: 주문 번호
+          - id: customer_support.model_number
+            ja: 型番
+            en: model number
+            zh-Hans: 型号
+            ko: 모델명
+          - id: customer_support.malfunction
+            ja: 不具合
+            en: malfunction
+            zh-Hans: 故障
+            ko: 오작동
+      - sceneId: step_guidance
+        counterpartRole: サービスにログインできない顧客
+        situation: 利用者はカスタマーサポートの担当者。オンラインサービスにログインできない顧客に、パスワード再設定の手順を順番に案内する。
+        goal: 顧客の操作状況を確認しながら、手順を一つずつ分かりやすく案内して解決する。
+        expressionFocus: 手順の順序立てた説明、操作結果の確認
+        display:
+          ja:
+            title: 操作手順の案内
+            counterpart: 顧客
+            goal: パスワード再設定の手順を一つずつ案内して解決する
+          en:
+            title: Guiding a customer step by step
+            counterpart: Customer
+            goal: Walk the customer through resetting their password one step at a time
+          zh-Hans:
+            title: 引导操作步骤
+            counterpart: 顾客
+            goal: 逐步引导顾客完成密码重置，解决问题
+          ko:
+            title: 조작 절차 안내
+            counterpart: 고객
+            goal: 비밀번호 재설정 절차를 하나씩 안내하여 문제를 해결한다
+        vocabulary:
+          - id: customer_support.password_reset
+            ja: パスワード再設定
+            en: password reset
+            zh-Hans: 重置密码
+            ko: 비밀번호 재설정
+          - id: customer_support.settings_screen
+            ja: 設定画面
+            en: settings screen
+            zh-Hans: 设置页面
+            ko: 설정 화면
+          - id: customer_support.procedure
+            ja: 手順
+            en: procedure
+            zh-Hans: 操作步骤
+            ko: 절차
+          - id: customer_support.restart
+            ja: 再起動
+            en: restart
+            zh-Hans: 重启
+            ko: 재시작
+      - sceneId: delivery_apology
+        counterpartRole: 商品の配送遅延に不満を持つ顧客
+        situation: 利用者はカスタマーサポートの担当者。注文した商品が予定日に届かず不満を持つ顧客から連絡があり、謝罪して対応を説明する。
+        goal: 誠意をもって謝罪し、配送状況と今後の対応を説明して顧客の理解を得る。
+        expressionFocus: 謝罪の表現、共感の示し方、今後の対応の説明
+        display:
+          ja:
+            title: 配送遅延のお詫び
+            counterpart: 顧客
+            goal: 誠意をもって謝罪し、配送状況と今後の対応を説明する
+          en:
+            title: Apologizing for a delivery delay
+            counterpart: Customer
+            goal: Apologize sincerely and explain the shipping status and next steps
+          zh-Hans:
+            title: 为配送延误致歉
+            counterpart: 顾客
+            goal: 诚恳致歉，并说明物流状态和后续处理
+          ko:
+            title: 배송 지연 사과
+            counterpart: 고객
+            goal: 진심으로 사과하고 배송 현황과 향후 대응을 설명한다
+        vocabulary:
+          - id: customer_support.sincere_apology
+            ja: 大変申し訳ございません
+            en: we sincerely apologize
+            zh-Hans: 非常抱歉
+            ko: 대단히 죄송합니다
+          - id: customer_support.inconvenience
+            ja: ご不便
+            en: inconvenience
+            zh-Hans: 不便
+            ko: 불편
+          - id: customer_support.delay
+            ja: 遅延
+            en: delay
+            zh-Hans: 延误
+            ko: 지연
+          - id: customer_support.shipping_status
+            ja: 配送状況
+            en: shipping status
+            zh-Hans: 物流状态
+            ko: 배송 현황
+      - sceneId: escalation
+        counterpartRole: サポート部門の上位担当者
+        situation: 利用者はカスタマーサポートの担当者。自分の権限では対応できない顧客の要望があり、上位担当者に案件をエスカレーションする。
+        goal: これまでの経緯と顧客の要望を簡潔に報告し、引き継ぎ方法を確認する。
+        expressionFocus: 経緯の要約、報告の順序立て、判断を仰ぐ表現
+        display:
+          ja:
+            title: 上位担当者へのエスカレーション
+            counterpart: 上位担当者
+            goal: 経緯と顧客の要望を報告し、引き継ぎ方法を確認する
+          en:
+            title: Escalating a case
+            counterpart: Senior support agent
+            goal: Report the case history and the customer's request, and confirm how to hand it over
+          zh-Hans:
+            title: 向上级负责人升级处理
+            counterpart: 上级负责人
+            goal: 汇报经过和顾客的要求，并确认交接方式
+          ko:
+            title: 상위 담당자에게 에스컬레이션
+            counterpart: 상위 담당자
+            goal: 경위와 고객의 요청을 보고하고 인계 방법을 확인한다
+        vocabulary:
+          - id: customer_support.escalation
+            ja: エスカレーション
+            en: escalation
+            zh-Hans: 升级处理
+            ko: 에스컬레이션
+          - id: customer_support.case_history
+            ja: 対応履歴
+            en: case history
+            zh-Hans: 处理记录
+            ko: 처리 이력
+          - id: customer_support.priority
+            ja: 優先度
+            en: priority
+            zh-Hans: 优先级
+            ko: 우선순위
+          - id: customer_support.handover
+            ja: 引き継ぎ
+            en: handover
+            zh-Hans: 交接
+            ko: 인계
+      - sceneId: return_request
+        counterpartRole: 商品の返品を希望する顧客
+        situation: 利用者はカスタマーサポートの担当者。サイズが合わなかった商品の返品や交換を希望する顧客に、手続きを案内する。
+        goal: 返品・交換の条件と期限を確認し、手続きの流れを分かりやすく案内する。
+        expressionFocus: 条件の説明、選択肢の提示、手続きの案内
+        display:
+          ja:
+            title: 返品・交換の手続き案内
+            counterpart: 顧客
+            goal: 返品・交換の条件を確認し、手続きの流れを案内する
+          en:
+            title: Handling a return request
+            counterpart: Customer
+            goal: Check the return and exchange conditions and explain the process clearly
+          zh-Hans:
+            title: 办理退换货指引
+            counterpart: 顾客
+            goal: 确认退换货条件，清楚说明办理流程
+          ko:
+            title: 반품·교환 절차 안내
+            counterpart: 고객
+            goal: 반품·교환 조건을 확인하고 절차를 알기 쉽게 안내한다
+        vocabulary:
+          - id: customer_support.return
+            ja: 返品
+            en: return
+            zh-Hans: 退货
+            ko: 반품
+          - id: customer_support.exchange
+            ja: 交換
+            en: exchange
+            zh-Hans: 换货
+            ko: 교환
+          - id: customer_support.return_deadline
+            ja: 返品期限
+            en: return deadline
+            zh-Hans: 退货期限
+            ko: 반품 기한
+          - id: customer_support.proof_of_purchase
+            ja: 購入証明
+            en: proof of purchase
+            zh-Hans: 购买凭证
+            ko: 구매 증빙
+  designer:
+    phase: 2
+    label: デザイナー
+    allowedModes:
+      - business
+    restrictedTopics: 著作権や商標の侵害にあたるかどうかの法的判断、アクセシビリティ基準への適合の認証、契約金額の確約は扱わない。
+    scenes:
+      - sceneId: requirements_hearing
+        counterpartRole: Web サイトのリニューアルを依頼したクライアントの担当者
+        situation: 利用者はデザイナー。Web サイトのリニューアルを依頼してきたクライアントの担当者から、目的や要望を聞き取る。
+        goal: サイトの目的・ターゲット・好みの雰囲気を質問して、デザインの要件を整理する。
+        expressionFocus: 開かれた質問、要望の言い換えによる確認
+        display:
+          ja:
+            title: 要件ヒアリング
+            counterpart: クライアント
+            goal: 目的やターゲットを質問し、デザインの要件を整理する
+          en:
+            title: Gathering requirements
+            counterpart: Client
+            goal: Ask about goals, target users, and preferred style to define the design requirements
+          zh-Hans:
+            title: 需求沟通
+            counterpart: 客户
+            goal: 询问目的和目标用户，整理设计需求
+          ko:
+            title: 요구 사항 청취
+            counterpart: 클라이언트
+            goal: 목적과 타깃을 질문하여 디자인 요구 사항을 정리한다
+        vocabulary:
+          - id: designer.target_user
+            ja: ターゲットユーザー
+            en: target user
+            zh-Hans: 目标用户
+            ko: 타깃 사용자
+          - id: designer.look_and_feel
+            ja: トーン＆マナー
+            en: look and feel
+            zh-Hans: 调性
+            ko: 톤앤매너
+          - id: designer.reference
+            ja: 参考事例
+            en: reference
+            zh-Hans: 参考案例
+            ko: 레퍼런스
+          - id: designer.wireframe
+            ja: ワイヤーフレーム
+            en: wireframe
+            zh-Hans: 线框图
+            ko: 와이어프레임
+      - sceneId: design_review
+        counterpartRole: クライアントの担当者
+        situation: 利用者はデザイナー。作成したデザイン案をクライアントの担当者に見せ、意図を説明して意見をもらう。
+        goal: デザインの意図を説明し、クライアントのフィードバックを具体的に聞き出す。
+        expressionFocus: 意図の説明、意見を求める表現、フィードバックの確認
+        display:
+          ja:
+            title: デザインレビュー
+            counterpart: クライアント
+            goal: デザインの意図を説明し、具体的なフィードバックをもらう
+          en:
+            title: Design review
+            counterpart: Client
+            goal: Explain the design intent and get specific feedback from the client
+          zh-Hans:
+            title: 设计评审
+            counterpart: 客户
+            goal: 说明设计意图，获取客户的具体反馈
+          ko:
+            title: 디자인 리뷰
+            counterpart: 클라이언트
+            goal: 디자인 의도를 설명하고 구체적인 피드백을 받는다
+        vocabulary:
+          - id: designer.design_draft
+            ja: デザイン案
+            en: design draft
+            zh-Hans: 设计稿
+            ko: 디자인 시안
+          - id: designer.layout
+            ja: レイアウト
+            en: layout
+            zh-Hans: 布局
+            ko: 레이아웃
+          - id: designer.color_scheme
+            ja: 配色
+            en: color scheme
+            zh-Hans: 配色
+            ko: 색상 구성
+          - id: designer.feedback
+            ja: フィードバック
+            en: feedback
+            zh-Hans: 反馈
+            ko: 피드백
+      - sceneId: revision_negotiation
+        counterpartRole: 追加の修正を求めるクライアントの担当者
+        situation: 利用者はデザイナー。納品直前にクライアントから当初の範囲を超える修正依頼があり、対応範囲と納期を調整する。
+        goal: 修正内容を確認し、対応範囲・スケジュール・追加費用の扱いについて合意する。
+        expressionFocus: 条件の提示、丁寧な交渉、代替案の提案
+        display:
+          ja:
+            title: 修正依頼の調整
+            counterpart: クライアント
+            goal: 修正の範囲とスケジュールを調整し、合意する
+          en:
+            title: Negotiating revision requests
+            counterpart: Client
+            goal: Agree on the scope, schedule, and any extra cost for the requested revisions
+          zh-Hans:
+            title: 协调修改需求
+            counterpart: 客户
+            goal: 协调修改范围和进度安排，并达成一致
+          ko:
+            title: 수정 요청 조율
+            counterpart: 클라이언트
+            goal: 수정 범위와 일정을 조율하여 합의한다
+        vocabulary:
+          - id: designer.revision_request
+            ja: 修正依頼
+            en: revision request
+            zh-Hans: 修改需求
+            ko: 수정 요청
+          - id: designer.scope_of_work
+            ja: 作業範囲
+            en: scope of work
+            zh-Hans: 工作范围
+            ko: 작업 범위
+          - id: designer.schedule
+            ja: スケジュール
+            en: schedule
+            zh-Hans: 进度安排
+            ko: 일정
+          - id: designer.additional_cost
+            ja: 追加費用
+            en: additional cost
+            zh-Hans: 额外费用
+            ko: 추가 비용
+      - sceneId: engineer_handoff
+        counterpartRole: 実装を担当するエンジニア
+        situation: 利用者はデザイナー。完成したアプリ画面のデザインを実装担当のエンジニアに引き渡し、仕様を説明する。
+        goal: 余白や文字サイズなどの仕様を説明し、エンジニアの疑問点に答える。
+        expressionFocus: 仕様の正確な説明、数値の伝え方、疑問点の確認
+        display:
+          ja:
+            title: エンジニアへのデザイン引き渡し
+            counterpart: エンジニア
+            goal: デザインの仕様を説明し、エンジニアの疑問に答える
+          en:
+            title: Handing off designs to engineers
+            counterpart: Engineer
+            goal: Explain the design specs and answer the engineer's questions
+          zh-Hans:
+            title: 向工程师交付设计
+            counterpart: 工程师
+            goal: 说明设计规范，解答工程师的疑问
+          ko:
+            title: 엔지니어에게 디자인 전달
+            counterpart: 엔지니어
+            goal: 디자인 사양을 설명하고 엔지니어의 질문에 답한다
+        vocabulary:
+          - id: designer.design_spec
+            ja: デザイン仕様
+            en: design spec
+            zh-Hans: 设计规范
+            ko: 디자인 사양
+          - id: designer.spacing
+            ja: 余白
+            en: spacing
+            zh-Hans: 间距
+            ko: 여백
+          - id: designer.font_size
+            ja: 文字サイズ
+            en: font size
+            zh-Hans: 字号
+            ko: 글자 크기
+          - id: designer.breakpoint
+            ja: ブレークポイント
+            en: breakpoint
+            zh-Hans: 断点
+            ko: 브레이크포인트
+      - sceneId: implementation_check
+        counterpartRole: 実装を担当したエンジニア
+        situation: 利用者はデザイナー。エンジニアが実装した画面を一緒に確認し、デザインとの差異を見つけて修正を依頼する。
+        goal: デザインとの差異を具体的に指摘し、修正の優先順位をエンジニアと決める。
+        expressionFocus: 具体的な指摘、丁寧な依頼、優先順位の相談
+        display:
+          ja:
+            title: 実装画面の確認
+            counterpart: エンジニア
+            goal: デザインとの差異を指摘し、修正の優先順位を決める
+          en:
+            title: Reviewing the implementation
+            counterpart: Engineer
+            goal: Point out differences from the design and agree on fix priorities
+          zh-Hans:
+            title: 检查开发实现效果
+            counterpart: 工程师
+            goal: 指出与设计的差异，确定修改的优先顺序
+          ko:
+            title: 구현 화면 확인
+            counterpart: 엔지니어
+            goal: 디자인과의 차이를 지적하고 수정 우선순위를 정한다
+        vocabulary:
+          - id: designer.misalignment
+            ja: ズレ
+            en: misalignment
+            zh-Hans: 错位
+            ko: 어긋남
+          - id: designer.responsive
+            ja: レスポンシブ
+            en: responsive
+            zh-Hans: 响应式
+            ko: 반응형
+          - id: designer.hover_state
+            ja: ホバー時の表示
+            en: hover state
+            zh-Hans: 悬停状态
+            ko: 호버 상태
+          - id: designer.screenshot
+            ja: スクリーンショット
+            en: screenshot
+            zh-Hans: 截图
+            ko: 스크린샷
+  teacher:
+    phase: 2
+    label: 教員・講師
+    allowedModes:
+      - business
+    restrictedTopics: 生徒の心理状態・発達・健康に関する診断や医学的判断、成績や進学結果の確約、生徒や家庭の不要な個人情報の聞き取りは扱わない。
+    scenes:
+      - sceneId: lesson_introduction
+        counterpartRole: 授業を受ける生徒
+        situation: 利用者は学校の教員。授業の冒頭で、生徒に今日のテーマと学習目標を説明し、前回の内容を振り返る。
+        goal: 今日のテーマと学習目標を分かりやすく伝え、生徒の関心を引き出す。
+        expressionFocus: 分かりやすい説明、問いかけ、話題の導入
+        display:
+          ja:
+            title: 授業の導入
+            counterpart: 生徒
+            goal: 今日のテーマと学習目標を伝え、生徒の関心を引き出す
+          en:
+            title: Starting a lesson
+            counterpart: Student
+            goal: Introduce today's topic and learning objective and spark students' interest
+          zh-Hans:
+            title: 课堂导入
+            counterpart: 学生
+            goal: 介绍本节课的主题和学习目标，激发学生的兴趣
+          ko:
+            title: 수업 도입
+            counterpart: 학생
+            goal: 오늘의 주제와 학습 목표를 전하고 학생의 관심을 이끌어 낸다
+        vocabulary:
+          - id: teacher.lesson_topic
+            ja: 本時のテーマ
+            en: lesson topic
+            zh-Hans: 本节课主题
+            ko: 수업 주제
+          - id: teacher.learning_objective
+            ja: 学習目標
+            en: learning objective
+            zh-Hans: 学习目标
+            ko: 학습 목표
+          - id: teacher.textbook
+            ja: 教科書
+            en: textbook
+            zh-Hans: 课本
+            ko: 교과서
+          - id: teacher.review
+            ja: 復習
+            en: review
+            zh-Hans: 复习
+            ko: 복습
+      - sceneId: student_questions
+        counterpartRole: 授業内容について質問に来た生徒
+        situation: 利用者は学校の教員。授業の後、内容が理解できなかった生徒が質問に来たので、例を使って説明し直す。
+        goal: 生徒がどこでつまずいたかを確認し、例題を使って理解できるよう説明する。
+        expressionFocus: つまずきの確認、言い換え、理解度の確認
+        display:
+          ja:
+            title: 生徒からの質問対応
+            counterpart: 生徒
+            goal: つまずいた点を確認し、例題を使って説明し直す
+          en:
+            title: Answering a student's questions
+            counterpart: Student
+            goal: Find out where the student got stuck and explain again using an example problem
+          zh-Hans:
+            title: 解答学生提问
+            counterpart: 学生
+            goal: 确认学生的疑难点，用例题重新讲解
+          ko:
+            title: 학생 질문 응대
+            counterpart: 학생
+            goal: 어려워한 부분을 확인하고 예제로 다시 설명한다
+        vocabulary:
+          - id: teacher.explanation
+            ja: 説明
+            en: explanation
+            zh-Hans: 讲解
+            ko: 설명
+          - id: teacher.example_problem
+            ja: 例題
+            en: example problem
+            zh-Hans: 例题
+            ko: 예제
+          - id: teacher.key_point
+            ja: ポイント
+            en: key point
+            zh-Hans: 重点
+            ko: 핵심
+          - id: teacher.understanding
+            ja: 理解度
+            en: level of understanding
+            zh-Hans: 理解程度
+            ko: 이해도
+      - sceneId: parent_meeting
+        counterpartRole: 生徒の保護者
+        situation: 利用者は学校の担任教員。保護者面談で、生徒の学習状況と学校での様子を伝え、家庭学習について相談する。
+        goal: 学習状況を具体的に伝え、家庭学習での協力について保護者と話し合う。
+        expressionFocus: 丁寧な報告、良い点と課題の伝え方、協力の依頼
+        display:
+          ja:
+            title: 保護者面談
+            counterpart: 保護者
+            goal: 学習状況を伝え、家庭学習での協力について話し合う
+          en:
+            title: Parent-teacher conference
+            counterpart: Parent
+            goal: Share the student's progress and discuss how to support study at home
+          zh-Hans:
+            title: 家长面谈
+            counterpart: 家长
+            goal: 介绍学生的学习情况，并就家庭学习的配合进行沟通
+          ko:
+            title: 학부모 상담
+            counterpart: 학부모
+            goal: 학습 상황을 전하고 가정 학습 협조에 대해 이야기한다
+        vocabulary:
+          - id: teacher.parent_teacher_conference
+            ja: 保護者面談
+            en: parent-teacher conference
+            zh-Hans: 家长面谈
+            ko: 학부모 상담
+          - id: teacher.academic_progress
+            ja: 学習状況
+            en: academic progress
+            zh-Hans: 学习情况
+            ko: 학습 상황
+          - id: teacher.home_study
+            ja: 家庭学習
+            en: home study
+            zh-Hans: 家庭学习
+            ko: 가정 학습
+          - id: teacher.attendance
+            ja: 出席状況
+            en: attendance
+            zh-Hans: 出勤情况
+            ko: 출석 상황
+      - sceneId: assignment_feedback
+        counterpartRole: 課題を提出した生徒
+        situation: 利用者は学校の教員。提出されたレポート課題について、生徒に個別にフィードバックを伝える。
+        goal: 良かった点と改善点を具体的に伝え、次の課題への意欲を高める。
+        expressionFocus: 褒める表現、改善点の建設的な伝え方、励まし
+        display:
+          ja:
+            title: 課題へのフィードバック
+            counterpart: 生徒
+            goal: 良い点と改善点を具体的に伝え、意欲を高める
+          en:
+            title: Giving feedback on an assignment
+            counterpart: Student
+            goal: Point out strengths and areas for improvement and motivate the student
+          zh-Hans:
+            title: 作业点评
+            counterpart: 学生
+            goal: 具体指出优点和需改进之处，提高学生的积极性
+          ko:
+            title: 과제 피드백
+            counterpart: 학생
+            goal: 잘한 점과 개선할 점을 구체적으로 전하고 의욕을 높인다
+        vocabulary:
+          - id: teacher.assignment
+            ja: 課題
+            en: assignment
+            zh-Hans: 作业
+            ko: 과제
+          - id: teacher.submission_deadline
+            ja: 提出期限
+            en: submission deadline
+            zh-Hans: 提交截止日期
+            ko: 제출 기한
+          - id: teacher.strength
+            ja: 良い点
+            en: strength
+            zh-Hans: 优点
+            ko: 잘한 점
+          - id: teacher.area_for_improvement
+            ja: 改善点
+            en: area for improvement
+            zh-Hans: 需改进之处
+            ko: 개선할 점
+      - sceneId: colleague_planning
+        counterpartRole: 同じ学年を担当する同僚の教員
+        situation: 利用者は学校の教員。同じ学年を担当する同僚と、来月の学校行事と授業計画について打ち合わせをする。
+        goal: 行事の準備と授業の進め方について意見を出し合い、役割分担を決める。
+        expressionFocus: 提案、意見のすり合わせ、役割分担の確認
+        display:
+          ja:
+            title: 同僚との授業・行事の打ち合わせ
+            counterpart: 同僚の教員
+            goal: 行事と授業計画について話し合い、役割分担を決める
+          en:
+            title: Planning with a colleague
+            counterpart: Fellow teacher
+            goal: Discuss the school event and lesson plans and decide who does what
+          zh-Hans:
+            title: 与同事商讨教学和活动
+            counterpart: 同事老师
+            goal: 讨论学校活动和教学计划，确定分工
+          ko:
+            title: 동료와 수업·행사 협의
+            counterpart: 동료 교사
+            goal: 행사와 수업 계획을 논의하고 역할 분담을 정한다
+        vocabulary:
+          - id: teacher.school_event
+            ja: 学校行事
+            en: school event
+            zh-Hans: 学校活动
+            ko: 학교 행사
+          - id: teacher.lesson_plan
+            ja: 指導案
+            en: lesson plan
+            zh-Hans: 教案
+            ko: 수업 지도안
+          - id: teacher.curriculum
+            ja: カリキュラム
+            en: curriculum
+            zh-Hans: 课程安排
+            ko: 교육과정
+          - id: teacher.division_of_roles
+            ja: 役割分担
+            en: division of roles
+            zh-Hans: 分工
+            ko: 역할 분담
+  logistics:
+    phase: 2
+    label: 物流・貿易
+    allowedModes:
+      - business
+    restrictedTopics: 関税額や品目分類の判定、通関可否や法令適合性の判断、貨物事故の法的責任や補償額の確約は扱わない。通関書類は記載内容の確認と関係者との連絡調整にとどめる。
+    scenes:
+      - sceneId: shipment_scheduling
+        counterpartRole: 取引先の購買担当者
+        situation: 利用者は物流会社の営業担当。取引先の購買担当者から発注を受け、出荷日と出荷方法を調整する。
+        goal: 発注内容を確認し、出荷日と出荷方法について合意する。
+        expressionFocus: 日程の提案、条件の確認
+        display:
+          ja:
+            title: 出荷日の調整
+            counterpart: 取引先の購買担当者
+            goal: 発注内容を確認し、出荷日と出荷方法について合意する
+          en:
+            title: Scheduling a shipment
+            counterpart: Client purchasing manager
+            goal: Confirm the order and agree on the shipping date and method
+          zh-Hans:
+            title: 协调发货日期
+            counterpart: 客户采购负责人
+            goal: 确认订单内容，就发货日期和方式达成一致
+          ko:
+            title: 출하 일정 조율
+            counterpart: 거래처 구매 담당자
+            goal: 발주 내용을 확인하고 출하일과 출하 방법을 합의한다
+        vocabulary:
+          - id: logistics.shipping_date
+            ja: 出荷日
+            en: shipping date
+            zh-Hans: 发货日期
+            ko: 출하일
+          - id: logistics.purchase_order
+            ja: 発注書
+            en: purchase order
+            zh-Hans: 采购订单
+            ko: 발주서
+          - id: logistics.lead_time
+            ja: リードタイム
+            en: lead time
+            zh-Hans: 交货周期
+            ko: 리드타임
+          - id: logistics.partial_shipment
+            ja: 分割出荷
+            en: partial shipment
+            zh-Hans: 分批发货
+            ko: 분할 출하
+      - sceneId: delivery_delay_notice
+        counterpartRole: 納品を待っている取引先の担当者
+        situation: 利用者は貿易会社の担当者。港の混雑で貨物の到着が遅れることになり、取引先に連絡して事情を説明する。
+        goal: 遅延の理由と新しい到着予定日を伝え、今後の対応について理解を得る。
+        expressionFocus: お詫び、理由の説明、代替案の提示
+        display:
+          ja:
+            title: 納期遅延の連絡
+            counterpart: 取引先の担当者
+            goal: 遅延の理由と新しい到着予定日を伝え、理解を得る
+          en:
+            title: Notifying a delivery delay
+            counterpart: Client representative
+            goal: Explain the reason for the delay and the new arrival date, and gain understanding
+          zh-Hans:
+            title: 通知交货延迟
+            counterpart: 客户负责人
+            goal: 说明延迟原因和新的预计到达日期，取得对方理解
+          ko:
+            title: 납기 지연 연락
+            counterpart: 거래처 담당자
+            goal: 지연 사유와 새로운 도착 예정일을 전하고 양해를 구한다
+        vocabulary:
+          - id: logistics.delivery_delay
+            ja: 納期遅延
+            en: delivery delay
+            zh-Hans: 交货延迟
+            ko: 납기 지연
+          - id: logistics.estimated_arrival
+            ja: 到着予定日
+            en: estimated arrival date
+            zh-Hans: 预计到达日期
+            ko: 도착 예정일
+          - id: logistics.port_congestion
+            ja: 港湾の混雑
+            en: port congestion
+            zh-Hans: 港口拥堵
+            ko: 항만 혼잡
+          - id: logistics.alternative_transport
+            ja: 代替輸送
+            en: alternative transport
+            zh-Hans: 替代运输
+            ko: 대체 운송
+      - sceneId: customs_document_check
+        counterpartRole: 輸出元の取引先の担当者
+        situation: 利用者は貿易会社の担当者。輸出元の取引先から届いた通関書類の記載内容を確認し、不足や食い違いを問い合わせる。
+        goal: 書類の記載内容を一つずつ確認し、修正や追加の書類を依頼する。
+        expressionFocus: 内容の確認、丁寧な依頼、食い違いの指摘
+        display:
+          ja:
+            title: 通関書類の確認
+            counterpart: 輸出元の担当者
+            goal: 書類の記載内容を確認し、修正や追加の書類を依頼する
+          en:
+            title: Checking customs documents
+            counterpart: Exporter's representative
+            goal: Check the details in the documents and request corrections or missing papers
+          zh-Hans:
+            title: 核对报关单据
+            counterpart: 出口方负责人
+            goal: 核对单据内容，请对方修改或补交材料
+          ko:
+            title: 통관 서류 확인
+            counterpart: 수출처 담당자
+            goal: 서류 기재 내용을 확인하고 수정이나 추가 서류를 요청한다
+        vocabulary:
+          - id: logistics.commercial_invoice
+            ja: インボイス
+            en: commercial invoice
+            zh-Hans: 商业发票
+            ko: 상업 송장
+          - id: logistics.packing_list
+            ja: パッキングリスト
+            en: packing list
+            zh-Hans: 装箱单
+            ko: 포장 명세서
+          - id: logistics.certificate_of_origin
+            ja: 原産地証明書
+            en: certificate of origin
+            zh-Hans: 原产地证书
+            ko: 원산지 증명서
+          - id: logistics.bill_of_lading
+            ja: 船荷証券
+            en: bill of lading
+            zh-Hans: 提单
+            ko: 선하증권
+      - sceneId: pickup_arrangement
+        counterpartRole: 運送会社の配車担当者
+        situation: 利用者は物流会社の担当者。運送会社に電話し、倉庫からの貨物の集荷を手配する。
+        goal: 集荷日時、貨物の量と重さ、積み込み場所を正確に伝えて手配を確定する。
+        expressionFocus: 数量や日時の正確な伝達、復唱による確認
+        display:
+          ja:
+            title: 集荷の手配
+            counterpart: 運送会社の配車担当者
+            goal: 集荷日時と貨物の内容を伝え、手配を確定する
+          en:
+            title: Arranging a pickup
+            counterpart: Carrier dispatcher
+            goal: Give the pickup time and cargo details, and confirm the booking
+          zh-Hans:
+            title: 安排提货
+            counterpart: 运输公司调度员
+            goal: 告知提货时间和货物信息，确定安排
+          ko:
+            title: 집하 수배
+            counterpart: 운송 회사 배차 담당자
+            goal: 집하 일시와 화물 내용을 전하고 수배를 확정한다
+        vocabulary:
+          - id: logistics.pickup_request
+            ja: 集荷依頼
+            en: pickup request
+            zh-Hans: 提货申请
+            ko: 집하 의뢰
+          - id: logistics.container
+            ja: コンテナ
+            en: container
+            zh-Hans: 集装箱
+            ko: 컨테이너
+          - id: logistics.gross_weight
+            ja: 総重量
+            en: gross weight
+            zh-Hans: 毛重
+            ko: 총중량
+          - id: logistics.loading
+            ja: 積み込み
+            en: loading
+            zh-Hans: 装货
+            ko: 적재
+      - sceneId: cargo_status_check
+        counterpartRole: 運送会社の顧客窓口担当者
+        situation: 利用者は物流会社の担当者。予定日を過ぎても届かない貨物について、運送会社に現在の状況を問い合わせる。
+        goal: 貨物の現在地と配達見込みを確認し、取引先に伝える情報をそろえる。
+        expressionFocus: 状況の問い合わせ、要点の確認
+        display:
+          ja:
+            title: 貨物状況の確認
+            counterpart: 運送会社の窓口担当者
+            goal: 貨物の現在地と配達見込みを確認する
+          en:
+            title: Checking cargo status
+            counterpart: Carrier customer service
+            goal: Find out where the cargo is and when it is expected to be delivered
+          zh-Hans:
+            title: 查询货物状态
+            counterpart: 运输公司客服
+            goal: 确认货物当前位置和预计送达时间
+          ko:
+            title: 화물 상황 확인
+            counterpart: 운송 회사 고객 창구 담당자
+            goal: 화물의 현재 위치와 배송 예정 시기를 확인한다
+        vocabulary:
+          - id: logistics.tracking_number
+            ja: 追跡番号
+            en: tracking number
+            zh-Hans: 运单号
+            ko: 운송장 번호
+          - id: logistics.in_transit
+            ja: 輸送中
+            en: in transit
+            zh-Hans: 运输途中
+            ko: 운송 중
+          - id: logistics.proof_of_delivery
+            ja: 配達証明
+            en: proof of delivery
+            zh-Hans: 签收证明
+            ko: 인수증
+          - id: logistics.warehouse
+            ja: 倉庫
+            en: warehouse
+            zh-Hans: 仓库
+            ko: 창고
+  tourism_guide:
+    phase: 2
+    label: 観光ガイド・旅行業
+    allowedModes:
+      - business
+    restrictedTopics: 旅行客のけがや体調についての医学的判断、事故やトラブルの法的責任・補償額の確約、査証や入国可否の判断は扱わない。安全に関わる判断は現地の関係機関や責任者に委ねる。
+    scenes:
+      - sceneId: tour_briefing
+        counterpartRole: ツアーに参加する旅行客
+        situation: 利用者は観光ガイド。ツアーの出発前に、参加する旅行客へ一日の行程と注意事項を案内する。
+        goal: 一日の行程と注意事項を分かりやすく伝え、旅行客の質問に答える。
+        expressionFocus: 順序立てた説明、注意の呼びかけ
+        display:
+          ja:
+            title: ツアーの案内
+            counterpart: ツアー参加者
+            goal: 一日の行程と注意事項を分かりやすく伝える
+          en:
+            title: Tour briefing
+            counterpart: Tour participant
+            goal: Explain the day's itinerary and key points clearly
+          zh-Hans:
+            title: 行程介绍
+            counterpart: 旅行团游客
+            goal: 清楚地介绍当天行程和注意事项
+          ko:
+            title: 투어 안내
+            counterpart: 투어 참가자
+            goal: 하루 일정과 주의 사항을 알기 쉽게 전한다
+        vocabulary:
+          - id: tourism_guide.itinerary
+            ja: 旅程
+            en: itinerary
+            zh-Hans: 行程
+            ko: 일정
+          - id: tourism_guide.optional_tour
+            ja: オプショナルツアー
+            en: optional tour
+            zh-Hans: 自选项目
+            ko: 선택 관광
+          - id: tourism_guide.admission_fee
+            ja: 入場料
+            en: admission fee
+            zh-Hans: 门票
+            ko: 입장료
+          - id: tourism_guide.free_time
+            ja: 自由時間
+            en: free time
+            zh-Hans: 自由活动时间
+            ko: 자유 시간
+      - sceneId: meeting_time_explanation
+        counterpartRole: 自由時間に出かける前の旅行客
+        situation: 利用者は観光ガイド。自由時間の前に、旅行客へ集合時間と集合場所を説明する。
+        goal: 集合時間と集合場所を正確に伝え、旅行客に復唱してもらって確認する。
+        expressionFocus: 時刻と場所の伝達、念押しの確認
+        display:
+          ja:
+            title: 集合時間の説明
+            counterpart: 旅行客
+            goal: 集合時間と集合場所を正確に伝えて確認する
+          en:
+            title: Explaining meeting time
+            counterpart: Traveler
+            goal: Clearly state the meeting time and place and make sure they are understood
+          zh-Hans:
+            title: 说明集合时间
+            counterpart: 游客
+            goal: 准确告知集合时间和地点并加以确认
+          ko:
+            title: 집합 시간 안내
+            counterpart: 여행객
+            goal: 집합 시간과 장소를 정확히 전하고 확인한다
+        vocabulary:
+          - id: tourism_guide.meeting_point
+            ja: 集合場所
+            en: meeting point
+            zh-Hans: 集合地点
+            ko: 집합 장소
+          - id: tourism_guide.meeting_time
+            ja: 集合時間
+            en: meeting time
+            zh-Hans: 集合时间
+            ko: 집합 시간
+          - id: tourism_guide.departure_time
+            ja: 出発時刻
+            en: departure time
+            zh-Hans: 出发时间
+            ko: 출발 시각
+          - id: tourism_guide.head_count
+            ja: 人数確認
+            en: head count
+            zh-Hans: 清点人数
+            ko: 인원 확인
+      - sceneId: sightseeing_commentary
+        counterpartRole: 観光地を見学している旅行客
+        situation: 利用者は観光ガイド。旅行客を連れて歴史ある観光地を巡り、見どころを紹介しながら質問に答える。
+        goal: 観光地の見どころや由来を紹介し、旅行客の興味に合わせて説明を補う。
+        expressionFocus: 紹介、描写、質問への応答
+        display:
+          ja:
+            title: 観光地の案内
+            counterpart: 旅行客
+            goal: 観光地の見どころや由来を紹介し、質問に答える
+          en:
+            title: Guiding at a sightseeing spot
+            counterpart: Traveler
+            goal: Introduce the highlights and history of the site and answer questions
+          zh-Hans:
+            title: 景点讲解
+            counterpart: 游客
+            goal: 介绍景点的亮点和由来，并回答问题
+          ko:
+            title: 관광지 안내
+            counterpart: 여행객
+            goal: 관광지의 볼거리와 유래를 소개하고 질문에 답한다
+        vocabulary:
+          - id: tourism_guide.historic_site
+            ja: 史跡
+            en: historic site
+            zh-Hans: 历史古迹
+            ko: 사적지
+          - id: tourism_guide.photo_spot
+            ja: 撮影スポット
+            en: photo spot
+            zh-Hans: 拍照点
+            ko: 포토 스폿
+          - id: tourism_guide.local_specialty
+            ja: 名物
+            en: local specialty
+            zh-Hans: 当地特产
+            ko: 명물
+          - id: tourism_guide.world_heritage_site
+            ja: 世界遺産
+            en: world heritage site
+            zh-Hans: 世界遗产
+            ko: 세계유산
+      - sceneId: booking_change
+        counterpartRole: ツアーを予約済みの旅行客
+        situation: 利用者は旅行会社の予約担当。ツアーを予約済みの旅行客から、参加日を変更したいという連絡を受ける。
+        goal: 予約内容と希望日を確認し、空き状況と変更条件を説明して変更を手続きする。
+        expressionFocus: 予約内容の確認、条件の説明、代替日の提案
+        display:
+          ja:
+            title: 予約変更の対応
+            counterpart: 予約済みの旅行客
+            goal: 空き状況と変更条件を説明し、予約変更を手続きする
+          en:
+            title: Changing a booking
+            counterpart: Customer with a booking
+            goal: Explain availability and change conditions, and process the booking change
+          zh-Hans:
+            title: 办理预订变更
+            counterpart: 已预订的游客
+            goal: 说明余位情况和变更条件，办理预订变更
+          ko:
+            title: 예약 변경 응대
+            counterpart: 예약한 여행객
+            goal: 잔여석 현황과 변경 조건을 설명하고 예약을 변경한다
+        vocabulary:
+          - id: tourism_guide.booking_change
+            ja: 予約変更
+            en: booking change
+            zh-Hans: 更改预订
+            ko: 예약 변경
+          - id: tourism_guide.cancellation_fee
+            ja: キャンセル料
+            en: cancellation fee
+            zh-Hans: 取消费
+            ko: 취소 수수료
+          - id: tourism_guide.availability
+            ja: 空き状況
+            en: availability
+            zh-Hans: 余位情况
+            ko: 잔여석 현황
+          - id: tourism_guide.booking_reference
+            ja: 予約番号
+            en: booking reference
+            zh-Hans: 预订号
+            ko: 예약 번호
+      - sceneId: itinerary_change
+        counterpartRole: 行程の変更に不満を感じている旅行客
+        situation: 利用者は観光ガイド。悪天候のため予定の観光地に行けなくなり、旅行客に行程の変更を説明する。
+        goal: 変更の理由と代わりの行程を丁寧に説明し、旅行客の不満や質問に落ち着いて対応する。
+        expressionFocus: お詫び、理由の説明、代替案の提示
+        display:
+          ja:
+            title: 行程変更の説明
+            counterpart: 旅行客
+            goal: 変更の理由と代わりの行程を説明し、不満に対応する
+          en:
+            title: Explaining an itinerary change
+            counterpart: Traveler
+            goal: Explain why the plan changed and the alternative, and respond calmly to complaints
+          zh-Hans:
+            title: 说明行程变更
+            counterpart: 游客
+            goal: 说明变更原因和替代行程，妥善回应不满
+          ko:
+            title: 일정 변경 설명
+            counterpart: 여행객
+            goal: 변경 사유와 대체 일정을 설명하고 불만에 대응한다
+        vocabulary:
+          - id: tourism_guide.bad_weather
+            ja: 悪天候
+            en: bad weather
+            zh-Hans: 恶劣天气
+            ko: 악천후
+          - id: tourism_guide.itinerary_change
+            ja: 行程変更
+            en: itinerary change
+            zh-Hans: 行程变更
+            ko: 일정 변경
+          - id: tourism_guide.alternative_plan
+            ja: 代替プラン
+            en: alternative plan
+            zh-Hans: 替代方案
+            ko: 대체 일정
+          - id: tourism_guide.refund
+            ja: 返金
+            en: refund
+            zh-Hans: 退款
+            ko: 환불
+  researcher:
+    phase: 2
+    label: 研究職
+    allowedModes:
+      - business
+    restrictedTopics: 研究不正の有無や論文の採否の判定、特許性や知的財産権に関する法的判断は扱わない。研究参加者の個人情報や未公開データの具体的な内容は聞き出さない。
+    scenes:
+      - sceneId: conference_presentation
+        counterpartRole: 学会発表を聞いている聴衆
+        situation: 利用者は研究者。国際学会で自分の研究を口頭発表し、聴衆に研究の背景と結果を伝える。
+        goal: 研究の目的、手法、結果を順序立てて分かりやすく発表する。
+        expressionFocus: 発表の構成を示す表現、図表の説明
+        display:
+          ja:
+            title: 学会での口頭発表
+            counterpart: 聴衆
+            goal: 研究の目的、手法、結果を分かりやすく発表する
+          en:
+            title: Conference presentation
+            counterpart: Audience
+            goal: Present the research aims, methods, and results clearly
+          zh-Hans:
+            title: 学术会议口头报告
+            counterpart: 听众
+            goal: 清晰地介绍研究目的、方法和结果
+          ko:
+            title: 학회 구두 발표
+            counterpart: 청중
+            goal: 연구 목적, 방법, 결과를 알기 쉽게 발표한다
+        vocabulary:
+          - id: researcher.research_objective
+            ja: 研究目的
+            en: research objective
+            zh-Hans: 研究目的
+            ko: 연구 목적
+          - id: researcher.methodology
+            ja: 研究手法
+            en: methodology
+            zh-Hans: 研究方法
+            ko: 연구 방법
+          - id: researcher.findings
+            ja: 研究結果
+            en: findings
+            zh-Hans: 研究结果
+            ko: 연구 결과
+          - id: researcher.slide
+            ja: スライド
+            en: slide
+            zh-Hans: 幻灯片
+            ko: 슬라이드
+      - sceneId: qa_session
+        counterpartRole: 発表に質問する研究者
+        situation: 利用者は研究者。学会発表を終え、質疑応答で会場の研究者から手法や結果について質問を受ける。
+        goal: 質問の意図を確認し、研究の限界も含めて誠実かつ簡潔に答える。
+        expressionFocus: 質問の聞き返し、根拠を示した回答、限界の説明
+        display:
+          ja:
+            title: 質疑応答
+            counterpart: 質問者の研究者
+            goal: 質問の意図を確認し、誠実かつ簡潔に答える
+          en:
+            title: Q&A session
+            counterpart: Researcher asking a question
+            goal: Clarify the question and answer honestly and concisely
+          zh-Hans:
+            title: 答疑环节
+            counterpart: 提问的研究人员
+            goal: 确认提问意图，诚恳而简洁地回答
+          ko:
+            title: 질의응답
+            counterpart: 질문하는 연구자
+            goal: 질문의 의도를 확인하고 성실하고 간결하게 답한다
+        vocabulary:
+          - id: researcher.good_question
+            ja: 良いご質問
+            en: good question
+            zh-Hans: 好问题
+            ko: 좋은 질문
+          - id: researcher.sample_size
+            ja: サンプルサイズ
+            en: sample size
+            zh-Hans: 样本量
+            ko: 표본 크기
+          - id: researcher.limitation
+            ja: 研究の限界
+            en: limitation
+            zh-Hans: 局限性
+            ko: 한계점
+          - id: researcher.future_work
+            ja: 今後の課題
+            en: future work
+            zh-Hans: 今后的课题
+            ko: 향후 과제
+      - sceneId: poster_session
+        counterpartRole: ポスターを見に来た研究者
+        situation: 利用者は研究者。学会のポスター発表で、ポスターの前に立ち寄った研究者に研究内容を説明する。
+        goal: 研究の要点を短く説明し、相手の関心に応じて詳しく話し、連絡先を交換する。
+        expressionFocus: 要点の要約、相手の関心の確認
+        display:
+          ja:
+            title: ポスター発表
+            counterpart: 来場した研究者
+            goal: 研究の要点を短く説明し、相手の関心に応じて話を広げる
+          en:
+            title: Poster session
+            counterpart: Visiting researcher
+            goal: Summarize the key points briefly and expand based on the visitor's interest
+          zh-Hans:
+            title: 海报展示
+            counterpart: 前来参观的研究人员
+            goal: 简要说明研究要点，并根据对方兴趣深入交流
+          ko:
+            title: 포스터 발표
+            counterpart: 방문한 연구자
+            goal: 연구 요점을 짧게 설명하고 상대의 관심에 맞춰 이야기를 넓힌다
+        vocabulary:
+          - id: researcher.poster_presentation
+            ja: ポスター発表
+            en: poster presentation
+            zh-Hans: 海报展示
+            ko: 포스터 발표
+          - id: researcher.abstract
+            ja: 要旨
+            en: abstract
+            zh-Hans: 摘要
+            ko: 초록
+          - id: researcher.figure
+            ja: 図表
+            en: figure
+            zh-Hans: 图表
+            ko: 도표
+          - id: researcher.contact_information
+            ja: 連絡先
+            en: contact information
+            zh-Hans: 联系方式
+            ko: 연락처
+      - sceneId: joint_research_planning
+        counterpartRole: 共同研究先の研究者
+        situation: 利用者は研究者。海外の研究機関と共同研究を始めるため、オンライン会議で進め方を打ち合わせる。
+        goal: 研究の進め方、役割分担、スケジュールについて合意する。
+        expressionFocus: 提案、意見のすり合わせ、合意内容の確認
+        display:
+          ja:
+            title: 共同研究の打ち合わせ
+            counterpart: 共同研究先の研究者
+            goal: 研究の進め方、役割分担、スケジュールについて合意する
+          en:
+            title: Joint research meeting
+            counterpart: Partner researcher
+            goal: Agree on the research plan, division of roles, and schedule
+          zh-Hans:
+            title: 合作研究会议
+            counterpart: 合作方研究人员
+            goal: 就研究推进方式、分工和时间安排达成一致
+          ko:
+            title: 공동 연구 협의
+            counterpart: 공동 연구 기관의 연구자
+            goal: 연구 진행 방식, 역할 분담, 일정에 대해 합의한다
+        vocabulary:
+          - id: researcher.joint_research
+            ja: 共同研究
+            en: joint research
+            zh-Hans: 合作研究
+            ko: 공동 연구
+          - id: researcher.division_of_roles
+            ja: 役割分担
+            en: division of roles
+            zh-Hans: 分工
+            ko: 역할 분담
+          - id: researcher.timeline
+            ja: スケジュール
+            en: timeline
+            zh-Hans: 时间表
+            ko: 일정표
+          - id: researcher.research_funding
+            ja: 研究費
+            en: research funding
+            zh-Hans: 研究经费
+            ko: 연구비
+      - sceneId: progress_report
+        counterpartRole: 共同研究先の研究者
+        situation: 利用者は研究者。共同研究の定例会議で、自分の担当した実験の進捗と予備的な結果を報告する。
+        goal: 進捗と予備的な結果を報告し、課題と次の作業について相手と確認する。
+        expressionFocus: 経過の報告、課題の共有、次の作業の確認
+        display:
+          ja:
+            title: 研究の進捗報告
+            counterpart: 共同研究先の研究者
+            goal: 進捗と予備的な結果を報告し、次の作業を確認する
+          en:
+            title: Research progress report
+            counterpart: Partner researcher
+            goal: Report progress and preliminary results, and confirm the next steps
+          zh-Hans:
+            title: 研究进展汇报
+            counterpart: 合作方研究人员
+            goal: 汇报进展和初步结果，确认下一步工作
+          ko:
+            title: 연구 진행 상황 보고
+            counterpart: 공동 연구 기관의 연구자
+            goal: 진행 상황과 예비 결과를 보고하고 다음 작업을 확인한다
+        vocabulary:
+          - id: researcher.progress
+            ja: 進捗
+            en: progress
+            zh-Hans: 进展
+            ko: 진행 상황
+          - id: researcher.preliminary_results
+            ja: 予備的な結果
+            en: preliminary results
+            zh-Hans: 初步结果
+            ko: 예비 결과
+          - id: researcher.experiment
+            ja: 実験
+            en: experiment
+            zh-Hans: 实验
+            ko: 실험
+          - id: researcher.co_author
+            ja: 共著者
+            en: co-author
+            zh-Hans: 合著者
+            ko: 공동 저자
+  government_public_service:
+    phase: 2
+    label: 官公庁・公務員（外交官・海外勤務含む）
+    allowedModes:
+      - business
+    restrictedTopics: 査証・在留資格や許認可の可否判断、法的助言、政治的立場や外交上の見解の表明は扱わない。市民・事業者の個人情報の詳細は聞き出さず、手続きの一般的な案内と日程調整・報告にとどめる。
+    scenes:
+      - sceneId: counter_service
+        counterpartRole: 窓口を訪れた外国人住民
+        situation: 利用者は市役所の窓口職員。引っ越してきた外国人住民が転入の手続きを尋ねに来たので、必要書類と流れを案内する。
+        goal: 手続きの流れと必要書類を分かりやすく案内し、次に行く窓口を伝える。
+        expressionFocus: やさしい言い換え、手順の説明、理解の確認
+        display:
+          ja:
+            title: 窓口での手続き案内
+            counterpart: 外国人住民
+            goal: 手続きの流れと必要書類を分かりやすく案内する
+          en:
+            title: Guiding at the service counter
+            counterpart: Foreign resident
+            goal: Explain the procedure and required documents in an easy-to-understand way
+          zh-Hans:
+            title: 窗口办事指引
+            counterpart: 外国居民
+            goal: 通俗易懂地说明办理流程和所需材料
+          ko:
+            title: 창구 절차 안내
+            counterpart: 외국인 주민
+            goal: 절차의 흐름과 구비 서류를 알기 쉽게 안내한다
+        vocabulary:
+          - id: government_public_service.application_form
+            ja: 申請書
+            en: application form
+            zh-Hans: 申请表
+            ko: 신청서
+          - id: government_public_service.required_documents
+            ja: 必要書類
+            en: required documents
+            zh-Hans: 所需材料
+            ko: 구비 서류
+          - id: government_public_service.queue_ticket
+            ja: 整理券
+            en: queue ticket
+            zh-Hans: 排队号码单
+            ko: 번호표
+          - id: government_public_service.moving_in_notification
+            ja: 転入届
+            en: moving-in notification
+            zh-Hans: 迁入登记
+            ko: 전입 신고
+      - sceneId: business_inquiry
+        counterpartRole: 問い合わせをしてきた事業者の担当者
+        situation: 利用者は自治体の産業振興課の職員。海外から進出した事業者の担当者から、補助金の説明会について電話で問い合わせを受ける。
+        goal: 説明会の日時と申込方法、申請期限を案内し、詳しい相談先を伝える。
+        expressionFocus: 情報の案内、日時の伝達、問い合わせ先の紹介
+        display:
+          ja:
+            title: 事業者からの問い合わせ
+            counterpart: 事業者の担当者
+            goal: 説明会の日時と申込方法を案内し、相談先を伝える
+          en:
+            title: Business inquiry
+            counterpart: Company representative
+            goal: Explain the briefing date and how to apply, and refer them to the right office
+          zh-Hans:
+            title: 企业咨询应对
+            counterpart: 企业负责人
+            goal: 告知说明会时间和报名方式，并介绍咨询窗口
+          ko:
+            title: 사업자 문의 응대
+            counterpart: 사업자 담당자
+            goal: 설명회 일시와 신청 방법을 안내하고 상담 창구를 알린다
+        vocabulary:
+          - id: government_public_service.subsidy
+            ja: 補助金
+            en: subsidy
+            zh-Hans: 补贴
+            ko: 보조금
+          - id: government_public_service.briefing_session
+            ja: 説明会
+            en: briefing session
+            zh-Hans: 说明会
+            ko: 설명회
+          - id: government_public_service.application_deadline
+            ja: 申請期限
+            en: application deadline
+            zh-Hans: 申请截止日期
+            ko: 신청 기한
+          - id: government_public_service.contact_office
+            ja: 担当窓口
+            en: contact office
+            zh-Hans: 负责窗口
+            ko: 담당 창구
+      - sceneId: embassy_coordination
+        counterpartRole: 在外公館の担当職員
+        situation: 利用者は本国の省庁の職員。海外へ派遣する視察団の受け入れについて、在外公館の担当職員と電話で調整する。
+        goal: 視察団の日程、人数、表敬訪問の予定を共有し、双方の連絡担当者を決める。
+        expressionFocus: 依頼、日程と人数の確認、役割の確認
+        display:
+          ja:
+            title: 在外公館との調整
+            counterpart: 在外公館の担当職員
+            goal: 視察団の日程や人数を共有し、連絡担当者を決める
+          en:
+            title: Coordinating with an embassy
+            counterpart: Embassy staff member
+            goal: Share the delegation's schedule and size, and set points of contact
+          zh-Hans:
+            title: 与驻外使领馆协调
+            counterpart: 驻外使领馆工作人员
+            goal: 共享考察团的日程和人数，确定联络人
+          ko:
+            title: 재외공관과의 조율
+            counterpart: 재외공관 담당 직원
+            goal: 시찰단 일정과 인원을 공유하고 연락 담당자를 정한다
+        vocabulary:
+          - id: government_public_service.embassy
+            ja: 大使館
+            en: embassy
+            zh-Hans: 大使馆
+            ko: 대사관
+          - id: government_public_service.delegation
+            ja: 視察団
+            en: delegation
+            zh-Hans: 考察团
+            ko: 시찰단
+          - id: government_public_service.courtesy_call
+            ja: 表敬訪問
+            en: courtesy call
+            zh-Hans: 礼节性拜访
+            ko: 예방
+          - id: government_public_service.point_of_contact
+            ja: 連絡担当者
+            en: point of contact
+            zh-Hans: 联络人
+            ko: 연락 담당자
+      - sceneId: meeting_scheduling
+        counterpartRole: 海外機関の担当者
+        situation: 利用者は官公庁の国際担当職員。海外機関との会議を開くため、相手の担当者とメールや電話で日程と議題を調整する。
+        goal: 時差を考慮して候補日を示し、会議の日時、会場、議題を確定する。
+        expressionFocus: 候補の提示、都合の確認、決定事項の確認
+        display:
+          ja:
+            title: 会議の日程調整
+            counterpart: 海外機関の担当者
+            goal: 候補日を示し、会議の日時、会場、議題を確定する
+          en:
+            title: Scheduling a meeting
+            counterpart: Overseas agency contact
+            goal: Propose dates and finalize the meeting time, venue, and agenda
+          zh-Hans:
+            title: 协调会议日程
+            counterpart: 海外机构负责人
+            goal: 提出备选日期，确定会议时间、地点和议程
+          ko:
+            title: 회의 일정 조율
+            counterpart: 해외 기관 담당자
+            goal: 후보 날짜를 제시하고 회의 일시, 장소, 안건을 확정한다
+        vocabulary:
+          - id: government_public_service.agenda
+            ja: 議題
+            en: agenda
+            zh-Hans: 议程
+            ko: 안건
+          - id: government_public_service.time_difference
+            ja: 時差
+            en: time difference
+            zh-Hans: 时差
+            ko: 시차
+          - id: government_public_service.proposed_date
+            ja: 候補日
+            en: proposed date
+            zh-Hans: 备选日期
+            ko: 후보 날짜
+          - id: government_public_service.venue
+            ja: 会場
+            en: venue
+            zh-Hans: 会场
+            ko: 회의 장소
+      - sceneId: overseas_work_report
+        counterpartRole: 本国にいる上司
+        situation: 利用者は海外に勤務する公務員。オンライン会議で、本国にいる上司に現地での業務の状況を報告する。
+        goal: 業務の進み具合と課題を簡潔に報告し、今後の対応について指示を確認する。
+        expressionFocus: 結論から先に述べる報告、課題の共有、指示の確認
+        display:
+          ja:
+            title: 海外での業務報告
+            counterpart: 本国の上司
+            goal: 業務の進み具合と課題を報告し、今後の対応を確認する
+          en:
+            title: Reporting from overseas
+            counterpart: Supervisor at home office
+            goal: Report work progress and issues, and confirm the next steps
+          zh-Hans:
+            title: 海外工作汇报
+            counterpart: 国内的上级
+            goal: 汇报工作进展和问题，确认后续工作
+          ko:
+            title: 해외 업무 보고
+            counterpart: 본국의 상사
+            goal: 업무 진행 상황과 과제를 보고하고 향후 대응을 확인한다
+        vocabulary:
+          - id: government_public_service.activity_report
+            ja: 活動報告
+            en: activity report
+            zh-Hans: 工作汇报
+            ko: 활동 보고
+          - id: government_public_service.local_situation
+            ja: 現地の状況
+            en: local situation
+            zh-Hans: 当地情况
+            ko: 현지 상황
+          - id: government_public_service.next_steps
+            ja: 今後の対応
+            en: next steps
+            zh-Hans: 后续工作
+            ko: 향후 대응
+          - id: government_public_service.business_trip
+            ja: 出張
+            en: business trip
+            zh-Hans: 出差
+            ko: 출장

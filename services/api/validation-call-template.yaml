@@ -1,0 +1,195 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: HaloLang 検証専用通話 API（商用利用不可）
+
+Parameters:
+  DeviceTokenSecretArn:
+    Type: String
+    Description: 匿名端末アクセストークンの署名鍵を持つ Secrets Manager の ARN（チャット API と同じ値）
+  ValidationSubject:
+    Type: String
+    AllowedPattern: '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+  ChatStateTableName:
+    Type: String
+  ChatStateTableArn:
+    Type: String
+  CallOpenAiSecretArn:
+    Type: String
+  CallOpenAiSecretRevision:
+    Type: String
+    Default: 'initial'
+  IdempotencySecretArn:
+    Type: String
+
+Resources:
+  ValidationCallApi:
+    Type: AWS::Serverless::Function
+    DependsOn: ApiLog
+    Properties:
+      CodeUri: dist
+      FunctionName: !Sub '${AWS::StackName}-api'
+      Handler: validation-call-lambda.handler
+      Runtime: nodejs24.x
+      MemorySize: 512
+      Timeout: 28
+      Environment:
+        Variables:
+          DEVICE_TOKEN_SECRET: !Sub '{{resolve:secretsmanager:${DeviceTokenSecretArn}:SecretString}}'
+          VALIDATION_SUBJECT: !Ref ValidationSubject
+          DYNAMODB_TABLE: !Ref ChatStateTableName
+          MONITOR_FUNCTION: !Ref ValidationCallMonitor
+          OPENAI_CALL_API_KEY: !Sub '{{resolve:secretsmanager:${CallOpenAiSecretArn}:SecretString}}'
+          OPENAI_SECRET_REVISION: !Ref CallOpenAiSecretRevision
+          IDEMPOTENCY_HMAC_SECRET: !Sub '{{resolve:secretsmanager:${IdempotencySecretArn}:SecretString}}'
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:ConditionCheckItem]
+              Resource: !Ref ChatStateTableArn
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt ValidationCallMonitor.Arn
+
+  ValidationCallMonitor:
+    Type: AWS::Serverless::Function
+    DependsOn: MonitorLog
+    Properties:
+      CodeUri: dist
+      FunctionName: !Sub '${AWS::StackName}-monitor'
+      Handler: validation-call-monitor.handler
+      Runtime: nodejs24.x
+      MemorySize: 512
+      Timeout: 160
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+        MaximumEventAgeInSeconds: 60
+      Environment:
+        Variables:
+          DYNAMODB_TABLE: !Ref ChatStateTableName
+          OPENAI_CALL_API_KEY: !Sub '{{resolve:secretsmanager:${CallOpenAiSecretArn}:SecretString}}'
+          OPENAI_SECRET_REVISION: !Ref CallOpenAiSecretRevision
+          IDEMPOTENCY_HMAC_SECRET: !Sub '{{resolve:secretsmanager:${IdempotencySecretArn}:SecretString}}'
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !Ref ChatStateTableArn
+
+  ValidationCallWatchdog:
+    Type: AWS::Serverless::Function
+    DependsOn: WatchdogLog
+    Properties:
+      CodeUri: dist
+      FunctionName: !Sub '${AWS::StackName}-watchdog'
+      Handler: validation-call-watchdog.handler
+      Runtime: nodejs24.x
+      MemorySize: 256
+      Timeout: 20
+      Events:
+        CheckCall:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+      Environment:
+        Variables:
+          DYNAMODB_TABLE: !Ref ChatStateTableName
+          OPENAI_CALL_API_KEY: !Sub '{{resolve:secretsmanager:${CallOpenAiSecretArn}:SecretString}}'
+          OPENAI_SECRET_REVISION: !Ref CallOpenAiSecretRevision
+          IDEMPOTENCY_HMAC_SECRET: !Sub '{{resolve:secretsmanager:${IdempotencySecretArn}:SecretString}}'
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !Ref ChatStateTableArn
+
+  ApiLog:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-api'
+      RetentionInDays: 14
+  MonitorLog:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-monitor'
+      RetentionInDays: 14
+  WatchdogLog:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-watchdog'
+      RetentionInDays: 14
+
+  Gateway:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: api
+      EndpointConfiguration: REGIONAL
+      FailOnWarnings: true
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          DataTraceEnabled: false
+          MetricsEnabled: true
+          ThrottlingRateLimit: 1
+          ThrottlingBurstLimit: 2
+      DefinitionBody:
+        openapi: '3.0.1'
+        info:
+          title: !Sub '${AWS::StackName}-validation-only'
+          version: '1.0'
+        # 認証は Lambda が Authorization: Bearer の匿名端末トークンで行う。
+        paths:
+          /v1/validation/call-access:
+            get:
+              responses:
+                '200': { description: 検証権限 }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ValidationCallApi.Arn}/invocations'
+          /v1/calls/sessions:
+            post:
+              responses:
+                '201': { description: 通話開始 }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ValidationCallApi.Arn}/invocations'
+          /v1/calls/sessions/{sessionId}:
+            parameters:
+              - name: sessionId
+                in: path
+                required: true
+                schema: { type: string }
+            get:
+              responses:
+                '200': { description: 通話状態 }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ValidationCallApi.Arn}/invocations'
+          /v1/calls/sessions/{sessionId}/end:
+            parameters:
+              - name: sessionId
+                in: path
+                required: true
+                schema: { type: string }
+            post:
+              responses:
+                '202': { description: 終了要求受付 }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ValidationCallApi.Arn}/invocations'
+
+  GatewayPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ValidationCallApi
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Gateway}/api/*/v1/*'
+
+Outputs:
+  ValidationCallApiUrl:
+    Description: 検証専用通話 API の URL
+    Value: !Sub 'https://${Gateway}.execute-api.${AWS::Region}.${AWS::URLSuffix}/api'
