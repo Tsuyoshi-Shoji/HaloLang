@@ -664,6 +664,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get videoCallAuthorizationFailure => '当前无法使用通话，请检查使用权限。';
 
   @override
+  String get videoCallFeaturePaused => '通话功能当前已暂停，请稍后再试。';
+
+  @override
+  String get videoCallUsageLimit => '已达到通话使用上限，请稍后再试。';
+
+  @override
+  String get videoCallCapacityBusy => '当前通话较为繁忙，请稍后重试。';
+
+  @override
   String get videoCallUnavailable => '通话服务暂时不可用。';
 
   @override
@@ -2177,6 +2186,15 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get videoCallAuthorizationFailure => '当前无法使用通话，请检查使用权限。';
+
+  @override
+  String get videoCallFeaturePaused => '通话功能当前已暂停，请稍后再试。';
+
+  @override
+  String get videoCallUsageLimit => '已达到通话使用上限，请稍后再试。';
+
+  @override
+  String get videoCallCapacityBusy => '当前通话较为繁忙，请稍后重试。';
 
   @override
   String get videoCallUnavailable => '通话服务暂时不可用。';

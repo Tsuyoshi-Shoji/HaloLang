@@ -707,6 +707,53 @@ void main() {
     await client.close();
     expect(api.ended, isFalse);
   });
+  test('開始時に機能停止が返ると停止中エラーに変換する', () async {
+    final api = _Api(startError: ChatFailureKind.featureUnavailable);
+    final client = OnDeviceCallClient(api, _Input(), _Output());
+    await expectLater(
+      client.connect(settings),
+      throwsA(
+        isA<RealtimeCallException>().having(
+          (error) => error.kind,
+          'kind',
+          RealtimeCallFailureKind.featurePaused,
+        ),
+      ),
+    );
+    await client.close();
+  });
+
+  test('開始時に利用上限が返ると上限エラーに変換する', () async {
+    final api = _Api(startError: ChatFailureKind.rateLimited);
+    final client = OnDeviceCallClient(api, _Input(), _Output());
+    await expectLater(
+      client.connect(settings),
+      throwsA(
+        isA<RealtimeCallException>().having(
+          (error) => error.kind,
+          'kind',
+          RealtimeCallFailureKind.rateLimited,
+        ),
+      ),
+    );
+    await client.close();
+  });
+
+  test('開始時に混雑が返ると混雑エラーに変換する', () async {
+    final api = _Api(startError: ChatFailureKind.serviceUnavailable);
+    final client = OnDeviceCallClient(api, _Input(), _Output());
+    await expectLater(
+      client.connect(settings),
+      throwsA(
+        isA<RealtimeCallException>().having(
+          (error) => error.kind,
+          'kind',
+          RealtimeCallFailureKind.callCapacity,
+        ),
+      ),
+    );
+    await client.close();
+  });
 
   test('開始の通信失敗時は終了を試み、終了の 404 は終了済みとして扱う', () async {
     final api = _Api(

@@ -100,6 +100,7 @@ ChatFailureKind chatFailureKindFromCode(String code) => switch (code) {
   'FEATURE_NOT_AVAILABLE' => ChatFailureKind.featureUnavailable,
   'PAYLOAD_TOO_LARGE' => ChatFailureKind.payloadTooLarge,
   'RATE_LIMITED' => ChatFailureKind.rateLimited,
+  'USAGE_LIMITED' => ChatFailureKind.rateLimited,
   'FREE_MONTHLY_COST_LIMIT' => ChatFailureKind.freeMonthlyBudget,
   'CALL_MONTHLY_COST_LIMIT' => ChatFailureKind.quotaExceeded,
   'QUOTA_EXCEEDED' => ChatFailureKind.quotaExceeded,
@@ -109,7 +110,10 @@ ChatFailureKind chatFailureKindFromCode(String code) => switch (code) {
   'CALL_ENDED' ||
   'TURN_CANCELLED' ||
   'IDEMPOTENCY_CONFLICT' => ChatFailureKind.conflict,
+  'FEATURE_PAUSED' => ChatFailureKind.featureUnavailable,
   'SAFETY_BLOCKED' => ChatFailureKind.safetyBlocked,
+  'CALL_CAPACITY' ||
+  'TEMPORARILY_UNAVAILABLE' => ChatFailureKind.serviceUnavailable,
   'SERVICE_UNAVAILABLE' => ChatFailureKind.serviceUnavailable,
   _ => ChatFailureKind.unknown,
 };

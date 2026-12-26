@@ -671,6 +671,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get videoCallAuthorizationFailure => '通話を利用できません。利用権限を確認してください。';
 
   @override
+  String get videoCallFeaturePaused => '通話機能は現在停止中です。再開までお待ちください。';
+
+  @override
+  String get videoCallUsageLimit => '通話の利用上限に達しました。しばらくしてから再試行してください。';
+
+  @override
+  String get videoCallCapacityBusy => '通話が混み合っています。しばらくしてから再試行してください。';
+
+  @override
   String get videoCallUnavailable => '通話サービスを現在利用できません。';
 
   @override

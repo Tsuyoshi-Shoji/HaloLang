@@ -77,6 +77,10 @@ void main() {
   for (final (status, code, retrySeconds, expectedKind) in [
     (429, 'FREE_MONTHLY_COST_LIMIT', 86400, ChatFailureKind.freeMonthlyBudget),
     (429, 'RATE_LIMITED', 60, ChatFailureKind.rateLimited),
+    (429, 'USAGE_LIMITED', 60, ChatFailureKind.rateLimited),
+    (503, 'FEATURE_PAUSED', null, ChatFailureKind.featureUnavailable),
+    (503, 'CALL_CAPACITY', 60, ChatFailureKind.serviceUnavailable),
+    (503, 'TEMPORARILY_UNAVAILABLE', null, ChatFailureKind.serviceUnavailable),
     (503, 'SERVICE_UNAVAILABLE', null, ChatFailureKind.serviceUnavailable),
   ]) {
     test('$code を月間枠・短時間制限・利用不可に区別する', () async {

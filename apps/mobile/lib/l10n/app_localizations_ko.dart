@@ -679,6 +679,16 @@ class AppLocalizationsKo extends AppLocalizations {
   String get videoCallAuthorizationFailure => '통화를 사용할 수 없습니다. 이용 권한을 확인해 주세요.';
 
   @override
+  String get videoCallFeaturePaused =>
+      '현재 통화 기능이 일시 중지되어 있습니다. 잠시 후 다시 시도해 주세요.';
+
+  @override
+  String get videoCallUsageLimit => '통화 이용 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.';
+
+  @override
+  String get videoCallCapacityBusy => '현재 통화가 혼잡합니다. 잠시 후 다시 시도해 주세요.';
+
+  @override
   String get videoCallUnavailable => '현재 통화 서비스를 사용할 수 없습니다.';
 
   @override

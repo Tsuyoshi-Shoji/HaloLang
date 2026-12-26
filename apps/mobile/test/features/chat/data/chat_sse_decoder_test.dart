@@ -98,4 +98,28 @@ void main() {
       ),
     );
   });
+
+  for (final (code, expected) in [
+    ('USAGE_LIMITED', ChatFailureKind.rateLimited),
+    ('FEATURE_PAUSED', ChatFailureKind.featureUnavailable),
+    ('CALL_CAPACITY', ChatFailureKind.serviceUnavailable),
+    ('TEMPORARILY_UNAVAILABLE', ChatFailureKind.serviceUnavailable),
+  ]) {
+    test('$code を契約どおりの失敗種別に変換する', () async {
+      final input = utf8.encode(
+        'event: error\ndata: {"error":{"code":"$code"}}\n\n',
+      );
+
+      await expectLater(
+        decodeChatSse(Stream.value(input), expectedRequestId: 'req-1').toList(),
+        throwsA(
+          isA<ChatApiException>().having(
+            (error) => error.kind,
+            'kind',
+            expected,
+          ),
+        ),
+      );
+    });
+  }
 }

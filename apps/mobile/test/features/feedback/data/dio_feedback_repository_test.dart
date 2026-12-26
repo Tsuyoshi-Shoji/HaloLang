@@ -1,3 +1,5 @@
+import 'package:halolang/core/errors/result.dart';
+import 'package:halolang/core/storage/settings_store.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
@@ -6,6 +8,8 @@ import 'package:halolang/core/storage/external_ai_consent.dart';
 import 'package:halolang/features/feedback/data/dio_feedback_repository.dart';
 import 'package:halolang/features/feedback/domain/conversation_feedback.dart';
 import 'package:mocktail/mocktail.dart';
+
+class _Store extends Mock implements SettingsStore {}
 
 class _Api extends Mock implements ApiClient {}
 
@@ -44,6 +48,37 @@ void main() {
   );
 
   group('外部AI同意の送信前確認', () {
+    for (final forCall in [false, true]) {
+      test('通話=$forCall の振り返りは再同意後だけ送信し、再拒否も反映する', () async {
+        final store = _Store();
+        const key = ExternalAiConsent.storageKey;
+        String? saved = 'old';
+        when(() => store.read(key)).thenAnswer((_) async => Success(saved));
+        when(() => store.write(key, any())).thenAnswer((invocation) async {
+          saved = invocation.positionalArguments[1] as String;
+          return const Success(null);
+        });
+        final consent = ExternalAiConsent(store);
+        final repository = DioFeedbackRepository(api, externalAiGate: consent);
+        Future<void> attempt() => expectLater(
+          generate(repository, forCall: forCall),
+          throwsA(FeedbackFailure.unavailable),
+        );
+        await attempt();
+        await consent.declineCurrentNotice();
+        await attempt();
+        verifyNever(() => api.request(any(), any(), data: any(named: 'data')));
+        await consent.acceptCurrentNotice();
+        await attempt();
+        verify(
+          () => api.request(any(), any(), data: any(named: 'data')),
+        ).called(1);
+        await consent.declineCurrentNotice();
+        await attempt();
+        verifyNever(() => api.request(any(), any(), data: any(named: 'data')));
+      });
+    }
+
     final denied = <String, Future<bool> Function()>{
       '未同意': () async => false,
       '同意の読み込みで例外': () async => throw StateError('read failed'),

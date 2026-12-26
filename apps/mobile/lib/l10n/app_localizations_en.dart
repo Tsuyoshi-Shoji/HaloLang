@@ -711,6 +711,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Calling is unavailable. Check your access permissions.';
 
   @override
+  String get videoCallFeaturePaused =>
+      'Calling is currently paused. Please try again later.';
+
+  @override
+  String get videoCallUsageLimit =>
+      'You have reached the call usage limit. Please try again later.';
+
+  @override
+  String get videoCallCapacityBusy =>
+      'Calling is busy right now. Please try again shortly.';
+
+  @override
   String get videoCallUnavailable =>
       'The calling service is currently unavailable.';
 

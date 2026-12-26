@@ -1297,6 +1297,24 @@ abstract class AppLocalizations {
   /// **'通話を利用できません。利用権限を確認してください。'**
   String get videoCallAuthorizationFailure;
 
+  /// 通話機能が停止中（FEATURE_PAUSED）で開始できない場合
+  ///
+  /// In ja, this message translates to:
+  /// **'通話機能は現在停止中です。再開までお待ちください。'**
+  String get videoCallFeaturePaused;
+
+  /// 通話の利用上限（USAGE_LIMITED）に達した場合
+  ///
+  /// In ja, this message translates to:
+  /// **'通話の利用上限に達しました。しばらくしてから再試行してください。'**
+  String get videoCallUsageLimit;
+
+  /// 通話の混雑（CALL_CAPACITY/TEMPORARILY_UNAVAILABLE）で開始できない場合
+  ///
+  /// In ja, this message translates to:
+  /// **'通話が混み合っています。しばらくしてから再試行してください。'**
+  String get videoCallCapacityBusy;
+
   /// 通話機能の設定・提供状態による失敗
   ///
   /// In ja, this message translates to:

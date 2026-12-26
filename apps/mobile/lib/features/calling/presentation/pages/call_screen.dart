@@ -455,6 +455,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     RealtimeCallFailureKind.notAuthorized => l10n.videoCallAuthorizationFailure,
     RealtimeCallFailureKind.externalAiConsentRequired =>
       l10n.videoCallExternalAiConsentRequired,
+    RealtimeCallFailureKind.featurePaused => l10n.videoCallFeaturePaused,
     RealtimeCallFailureKind.notConfigured ||
     RealtimeCallFailureKind.unavailable ||
     RealtimeCallFailureKind.safetyCheckUnavailable => l10n.videoCallUnavailable,
@@ -465,7 +466,8 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     RealtimeCallFailureKind.sessionExpired => l10n.videoCallSessionExpired,
     RealtimeCallFailureKind.audioUnavailable => l10n.videoCallAudioFailure,
     RealtimeCallFailureKind.stopUnconfirmed => l10n.videoCallStopUnconfirmed,
-    RealtimeCallFailureKind.rateLimited => l10n.chatRateLimited,
+    RealtimeCallFailureKind.rateLimited => l10n.videoCallUsageLimit,
+    RealtimeCallFailureKind.callCapacity => l10n.videoCallCapacityBusy,
     RealtimeCallFailureKind.monthlyCostLimit => l10n.videoCallMonthlyCostLimit,
     RealtimeCallFailureKind.connection ||
     RealtimeCallFailureKind.protocol => l10n.videoCallConnectionFailure,

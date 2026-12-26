@@ -187,31 +187,39 @@ void main() {
     });
   });
 
-  testWidgets('販売停止中のプラン詳細には進めるが購入できない', (tester) async {
-    final subscriptions = _Subscriptions();
-    when(() => subscriptions.updates).thenAnswer((_) => const Stream.empty());
-    when(
-      () => subscriptions.loadOffers(),
-    ).thenThrow(StoreSubscriptionFailure.salesPaused);
-    await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('ja'),
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: SubscriptionScreen(
-          subscriptions: subscriptions,
-          fetchEntitlement: testFetchEntitlement(Plan.free),
+  for (final plan in [Plan.free, Plan.standard, Plan.premium]) {
+    testWidgets('販売停止中は $plan から詳細に進めるが購入も変更もできない', (tester) async {
+      final subscriptions = _Subscriptions();
+      when(() => subscriptions.updates).thenAnswer((_) => const Stream.empty());
+      when(
+        () => subscriptions.loadOffers(),
+      ).thenThrow(StoreSubscriptionFailure.salesPaused);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('ja'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: SubscriptionScreen(
+            subscriptions: subscriptions,
+            fetchEntitlement: testFetchEntitlement(plan),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('詳細を見る').first);
-    await tester.pumpAndSettle();
-    expect(find.text('プラン詳細'), findsOneWidget);
-    expect(find.text('購入'), findsNothing);
-    verifyNever(() => subscriptions.buy(any()));
-  });
-
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        plan == Plan.premium
+            ? find.text('詳細を見る').at(1)
+            : find.text('詳細を見る').last,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('プラン詳細'), findsOneWidget);
+      expect(find.text('購入'), findsNothing);
+      final l10n = await AppLocalizations.delegate.load(const Locale('ja'));
+      expect(find.text(l10n.subscriptionChangePlan), findsNothing);
+      verifyNever(() => subscriptions.changePlan(any()));
+      verifyNever(() => subscriptions.buy(any()));
+    });
+  }
   testWidgets('無料体験のあるプラン詳細に体験後の月額と自動更新を表示する', (tester) async {
     final subscriptions = _Subscriptions();
     when(() => subscriptions.updates).thenAnswer((_) => const Stream.empty());

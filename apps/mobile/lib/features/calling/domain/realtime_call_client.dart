@@ -105,6 +105,8 @@ enum RealtimeCallFailureKind {
   externalAiConsentRequired,
   notAuthorized,
   safetyCheckUnavailable,
+  featurePaused,
+  callCapacity,
   unavailable,
   connection,
   protocol,

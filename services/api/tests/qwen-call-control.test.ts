@@ -1,3 +1,6 @@
+import { withQwenCostGuard } from '../src/integrations/qwen-cost-guard.js';
+import { CostGuardSwitches } from '../src/integrations/cost-guard-switches.js';
+import { MemoryCostGuardStore } from '../src/repositories/cost-guard-store.js';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -622,5 +625,36 @@ describe('非公開通話制御コア', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(ctx.stop).toHaveBeenCalledOnce();
     expect(ctx.settle).toHaveBeenCalledOnce();
+  });
+});
+
+describe('通話の原価停止', () => {
+  it.each(['未初期化', '読み取り失敗', '既存判定で拒否'])('%sでは予約も接続もしない', async (reason) => {
+    const ctx = setup();
+    const store = new MemoryCostGuardStore();
+    const switches = new CostGuardSwitches(store);
+    if (reason === '読み取り失敗') vi.spyOn(store, 'read').mockRejectedValue(new Error());
+    if (reason === '既存判定で拒否') {
+      await switches.changeManual('call', 'on', 'off', null, 'admin', 'recovery');
+      ctx.callEnabled.mockResolvedValue(false);
+    }
+    const core = new QwenCallControl(withQwenCostGuard(ctx.deps, switches));
+    await expect(core.start('token', config)).rejects.toBeInstanceOf(CallControlError);
+    expect(ctx.reserve).not.toHaveBeenCalled();
+    expect(ctx.connect).not.toHaveBeenCalled();
+  });
+
+  it('職業別の停止を独立に判定し、開始後の停止も反映する', async () => {
+    const switches = new CostGuardSwitches(new MemoryCostGuardStore());
+    const active = await switches.changeManual('call', 'on', 'off', null, 'admin', 'recovery');
+    const ctx = setup();
+    const deps = withQwenCostGuard(ctx.deps, switches);
+    expect(await deps.occupationEnabled(new AbortController().signal)).toBe(false);
+    const core = new QwenCallControl(deps);
+    await core.start('token', config);
+    await switches.changeManual('call', 'off', 'on', active.revision, 'admin', 'incident');
+    await expect(core.commitTurn(randomUUID(), Buffer.from([1]))).rejects.toBeInstanceOf(CallControlError);
+    expect(ctx.transcribe).not.toHaveBeenCalled();
+    await core.stop();
   });
 });

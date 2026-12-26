@@ -610,7 +610,8 @@ const _startRejectedKinds = {
 
 RealtimeCallFailureKind _failureKind(ChatFailureKind kind) => switch (kind) {
   ChatFailureKind.authentication ||
-  ChatFailureKind.featureUnavailable => RealtimeCallFailureKind.notAuthorized,
+  ChatFailureKind.appCheck => RealtimeCallFailureKind.notAuthorized,
+  ChatFailureKind.featureUnavailable => RealtimeCallFailureKind.featurePaused,
   ChatFailureKind.safetyBlocked =>
     RealtimeCallFailureKind.safetyCheckUnavailable,
   ChatFailureKind.protocol ||
@@ -619,6 +620,7 @@ RealtimeCallFailureKind _failureKind(ChatFailureKind kind) => switch (kind) {
   ChatFailureKind.timeout ||
   ChatFailureKind.interrupted => RealtimeCallFailureKind.connection,
   ChatFailureKind.rateLimited => RealtimeCallFailureKind.rateLimited,
+  ChatFailureKind.serviceUnavailable => RealtimeCallFailureKind.callCapacity,
   ChatFailureKind.quotaExceeded => RealtimeCallFailureKind.monthlyCostLimit,
   _ => RealtimeCallFailureKind.unavailable,
 };
