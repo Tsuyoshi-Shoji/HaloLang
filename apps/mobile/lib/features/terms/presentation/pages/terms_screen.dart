@@ -19,7 +19,6 @@ class TermsScreen extends StatefulWidget {
 
 class _TermsScreenState extends State<TermsScreen> {
   String? _languageCode;
-  bool _isAdultConfirmed = false;
 
   @override
   void didChangeDependencies() {
@@ -27,7 +26,6 @@ class _TermsScreenState extends State<TermsScreen> {
     final code = Localizations.localeOf(context).languageCode;
     if (_languageCode != code) {
       _languageCode = code;
-      _isAdultConfirmed = false;
       context.read<TermsCubit>().load(code);
     }
   }
@@ -73,10 +71,6 @@ class _TermsScreenState extends State<TermsScreen> {
         child: TermsContent(
           readOnly: widget.readOnly,
           notice: l10n.termsDraftNotice,
-          adultConfirmationLabel: l10n.termsAdultConfirmation,
-          isAdultConfirmed: _isAdultConfirmed,
-          onAdultConfirmationChanged: (value) =>
-              setState(() => _isAdultConfirmed = value),
           terms: state.documents?.terms,
           privacy: state.documents?.privacy,
           isLoading: state.loadStatus == OperationStatus.loading,
@@ -90,11 +84,8 @@ class _TermsScreenState extends State<TermsScreen> {
           onRetry: () => context.read<TermsCubit>().load(
             Localizations.localeOf(context).languageCode,
           ),
-          onAgree:
-              state.loadStatus == OperationStatus.success && _isAdultConfirmed
-              ? () => context.read<TermsCubit>().accept(
-                  isAdultConfirmed: _isAdultConfirmed,
-                )
+          onAgree: state.loadStatus == OperationStatus.success
+              ? () => context.read<TermsCubit>().accept()
               : null,
           onDecline: _decline,
         ),

@@ -9,6 +9,50 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get privacyRequestTitle => '咨询与个人信息请求';
+
+  @override
+  String get privacyRequestInstructions =>
+      '请通过外部表单联系我们。表单、说明和回复仅提供日语。个人信息请求无需代码也可提交。如需核对本设备的服务器记录，请先生成代码并提交表单，再在本设备上确认。';
+
+  @override
+  String get privacyRequestOpenForm => '打开联系表单';
+
+  @override
+  String get privacyRequestIssueCode => '生成请求代码';
+
+  @override
+  String get privacyRequestCodeInstructions =>
+      '代码仅在此时显示。请在表单中输入，然后在本设备上确认受理编号和代码。';
+
+  @override
+  String get privacyRequestCaseNumber => '受理编号';
+
+  @override
+  String get privacyRequestCode => '请求代码';
+
+  @override
+  String get privacyRequestConfirm => '在本设备上确认';
+
+  @override
+  String get privacyRequestConfirmed => '设备确认已完成，请求处理尚未完成。';
+
+  @override
+  String get privacyRequestInvalid => '请检查受理编号和请求代码。';
+
+  @override
+  String get privacyRequestAuthentication => '无法验证设备，请稍后重试。';
+
+  @override
+  String get privacyRequestRateLimited => '代码生成次数已达上限，请稍后重试。';
+
+  @override
+  String get privacyRequestConflict => '请求发生冲突，请检查输入内容。';
+
+  @override
+  String get privacyRequestUnavailable => '暂时无法使用，请稍后重试。';
+
+  @override
   String get occupationOfficeWorker => '公司职员（行政・销售助理）';
 
   @override
@@ -94,17 +138,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingPersonalDetailsNotice =>
-      '职业和出生日期为选填，保存在此设备上。仅在使用职业场景时才会将职业类型发送到服务器。出生日期不会发送到外部。';
-
-  @override
-  String get settingClearBirthDate => '清除出生日期';
+      '职业为选填，并保存在此设备上。仅在使用职业场景时才会将职业类型发送到服务器。';
 
   @override
   String get settingCallFeaturesUnavailable => '可设置通话字幕、翻译和通话后的反馈。';
 
   @override
   String get settingFeedbackExplanation =>
-      '启用后，通话期间会暂时保留您的发言文本，并在通话结束后发送给外部 AI，以更新当天的通话反馈。不会保存通话内容，服务器只保存反馈结果。无论是否开启字幕，都会处理发言文本。';
+      '启用后，无论字幕是否开启，通话期间都会在设备内存中临时保留您已确认的发言文本。通话结束后会将其发送至 OpenAI 生成反馈，仅将结果保存在设备上。用于分析的发言文本不会保存。关闭时会丢弃临时分析输入。您可在历史记录中删除结果。';
 
   @override
   String get settingFeedbackEnable => '开启设置';
@@ -175,9 +216,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get termsDraftNotice => '这是开发用临时文件。正式版本发布时会重新征求您的同意。';
 
   @override
-  String get termsAdultConfirmation => '我确认自己已年满18周岁。';
-
-  @override
   String get termsLoadError => '无法加载文件。在能够查看全文之前，无法进行同意操作。';
 
   @override
@@ -235,6 +273,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get calendarTitle => '学习日历';
 
   @override
+  String get calendarNavigationLabel => '日历';
+
+  @override
   String get calendarPreviousMonth => '上个月';
 
   @override
@@ -254,7 +295,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get calendarChatFeedbackConsent =>
-      '当天发送且仍保留在服务器上的近期聊天消息会发送给外部 AI 以生成反馈。反馈结果保存在服务器上，聊天记录另行保存。';
+      '当天发送并保存在此设备上的近期聊天消息会发送给 OpenAI 以生成反馈。结果保存在此设备上，可在此页面删除。';
 
   @override
   String get calendarDeleteFeedback => '删除当天反馈';
@@ -267,6 +308,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get calendarCallFeedbackFailed => '无法保存通话反馈。请在通话页面重试。';
+
+  @override
+  String get callFeedbackInsufficient => '本次通话的发言不足，无法生成反馈。';
 
   @override
   String get mockSettings => '设置';
@@ -420,9 +464,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mockOccupation => '职业';
-
-  @override
-  String get mockBirthDate => '出生日期';
 
   @override
   String get mockOccupationStudent => '学生';
@@ -581,6 +622,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get videoCallMicMute => '麦克风静音';
 
   @override
+  String get videoCallSendTurnAndMute => '发送本轮发言并静音';
+
+  @override
   String get videoCallMicUnmute => '取消麦克风静音';
 
   @override
@@ -598,7 +642,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get videoCallQwenValidationNotice =>
-      '这是验证用通话。你的语音会经由 PC 上的验证中继发送至 Alibaba Cloud Model Studio（Qwen，新加坡）以生成回复。AI 回复音频在播放前会由 Amazon Transcribe（东京）转写，并由 OpenAI 进行安全检查。只播放通过检查的回复，字幕仅在与音频一致时显示。HaloLang 中继不保存音频和对话内容（各服务的处理遵循其各自条款）。你的同意会保存在此设备上；如果重要内容发生变化，我们会再次征求同意。';
+      '这是验证用通话。麦克风开启时，音频会经由 PC 上的验证中继发送至 Alibaba Cloud Model Studio（Qwen Realtime，新加坡），并自动检测发言结束。静音会停止发送音频。系统使用 OpenAI Moderation 检查 Qwen 的输入转写，仅在检查通过后生成回复。AI 回复文本也会在播放前接受检查，之后才播放完整回复音频。HaloLang 中继不保存音频和对话内容（各服务的处理遵循其各自条款）。你的同意会保存在此设备上；如果重要内容发生变化，我们会再次征求同意。';
 
   @override
   String get videoCallOnDeviceNotice =>
@@ -939,11 +983,35 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mockPurchase => '购买';
 
   @override
+  String get subscriptionChangePlan => '更改为此方案';
+
+  @override
   String get mockRestore => '恢复购买';
 
   @override
   String get mockRenewalNotice =>
       '订阅会自动续费。请在App Store或Google Play的订阅设置中停止续费。恢复购买不会恢复对话记录。';
+
+  @override
+  String get subscriptionManageInStore => '在商店管理订阅';
+
+  @override
+  String get subscriptionRequestRefund => '向商店申请退款';
+
+  @override
+  String subscriptionExternalDestination(String url) {
+    return '跳转地址：$url';
+  }
+
+  @override
+  String get subscriptionRefundNotice => '退款资格由购买商店根据适用法律和商店流程决定，不保证退款。';
+
+  @override
+  String get subscriptionDeletionNotice => '删除应用或设备数据不会取消订阅。';
+
+  @override
+  String get subscriptionStoreOpenFailed =>
+      '无法打开页面。请复制上方显示的网址并在浏览器中打开，然后按照商店的说明停止续订或申请退款。';
 
   @override
   String get mockCommercialLaw => '特定商取引法相关信息';
@@ -1040,6 +1108,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get subscriptionTrialNotice =>
+      '符合条件的用户可享受3天免费试用。试用结束后将按显示的月费自动续订。资格由商店判定。';
+
+  @override
   String get subscriptionRestoreWaiting => '正在等待商店返回恢复结果。';
 
   @override
@@ -1047,7 +1119,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get feedbackConsent =>
-      '此聊天中最近保存的您的消息将发送给 OpenAI 进行分析。结果保存在服务器上，可以在此处删除，也可以随聊天删除。生成反馈有单独的每日额度，与聊天无关。';
+      '此聊天中保存在此设备上的近期消息将发送给 OpenAI 进行分析。结果保存在此设备上，可以在此处删除，也可以随聊天删除。生成反馈有单独的每日额度，与聊天无关。';
 
   @override
   String get feedbackDeleteConfirmation => '删除此反馈，保留原聊天。';
@@ -1074,6 +1146,22 @@ class AppLocalizationsZh extends AppLocalizations {
       'other': '试着向对方提出一个后续问题。',
     });
     return '$_temp0';
+  }
+
+  @override
+  String get feedbackStrength => '本次对话中观察到的优点';
+
+  @override
+  String get feedbackNextStep => '下一步可以尝试';
+
+  @override
+  String feedbackEvidenceMessage(int messageIndex) {
+    return '依据：发言 $messageIndex';
+  }
+
+  @override
+  String feedbackEvidenceCallMessage(int sessionIndex, int messageIndex) {
+    return '第 $sessionIndex 次通话，发言 $messageIndex';
   }
 
   @override
@@ -1363,6 +1451,72 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get occupationNotSelected => '不选择';
+
+  @override
+  String get externalAiConsentTitle => '关于外部 AI 处理';
+
+  @override
+  String get externalAiConsentDraftNotice => '这是开发用的暂定文件。正式版发布时将再次确认您的同意。';
+
+  @override
+  String get externalAiConsentIntro =>
+      'HaloLang 的 AI 对话功能会将您输入的内容发送到外部 AI 服务进行处理。HaloLang 不会将发送的内容用于训练或质量改进。外部 AI 服务如何处理这些内容，请查看隐私政策。';
+
+  @override
+  String get externalAiConsentChatTitle => '聊天';
+
+  @override
+  String get externalAiConsentChatBody =>
+      '聊天内容和对话上下文会经由我们的服务器临时发送给 OpenAI，用于安全检查和生成回复。';
+
+  @override
+  String get externalAiConsentCallTitle => '语音通话（提供时）';
+
+  @override
+  String get externalAiConsentCallBody =>
+      '麦克风音频会经由 AWS 上的中继发送给 Qwen Realtime，用于语音识别、生成回复和语音合成。转写文本和 AI 回复由 OpenAI 进行安全检查。不会发送摄像头画面。';
+
+  @override
+  String get externalAiConsentFeedbackTitle => '对话回顾';
+
+  @override
+  String get externalAiConsentFeedbackBody =>
+      '生成回顾时，会将对话文本经由我们的服务器临时发送给 OpenAI，用于安全检查和生成回顾。';
+
+  @override
+  String get externalAiConsentHandlingTitle => '保存与保留';
+
+  @override
+  String get externalAiConsentHandlingBody =>
+      '我们不会在服务器上将对话内容保存为记录。外部 AI 服务可能会为监控滥用等目的在一定期间内保留数据。详情请查看隐私政策。';
+
+  @override
+  String get externalAiConsentDeclineTitle => '如果不同意';
+
+  @override
+  String get externalAiConsentDeclineBody =>
+      '即使不同意也可以使用本应用，但无法使用聊天、语音通话、回顾等使用 AI 的功能。开始使用这些功能时，可以重新表示同意。';
+
+  @override
+  String get externalAiConsentAccept => '同意';
+
+  @override
+  String get externalAiConsentDecline => '不同意并继续';
+
+  @override
+  String get externalAiConsentClose => '不同意并返回';
+
+  @override
+  String get externalAiConsentSaveFailed => '无法保存您的回答。请重试。';
+
+  @override
+  String get externalAiConsentOpen => '查看外部 AI 处理说明';
+
+  @override
+  String get chatExternalAiConsentRequired => '要使用聊天，需要同意由外部 AI 进行处理。';
+
+  @override
+  String get videoCallExternalAiConsentRequired => '要使用通话，需要同意由外部 AI 进行处理。';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -1370,6 +1524,50 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   AppLocalizationsZhHans() : super('zh_Hans');
 
   @override
+  String get privacyRequestTitle => '咨询与个人信息请求';
+
+  @override
+  String get privacyRequestInstructions =>
+      '请通过外部表单联系我们。表单、说明和回复仅提供日语。个人信息请求无需代码也可提交。如需核对本设备的服务器记录，请先生成代码并提交表单，再在本设备上确认。';
+
+  @override
+  String get privacyRequestOpenForm => '打开联系表单';
+
+  @override
+  String get privacyRequestIssueCode => '生成请求代码';
+
+  @override
+  String get privacyRequestCodeInstructions =>
+      '代码仅在此时显示。请在表单中输入，然后在本设备上确认受理编号和代码。';
+
+  @override
+  String get privacyRequestCaseNumber => '受理编号';
+
+  @override
+  String get privacyRequestCode => '请求代码';
+
+  @override
+  String get privacyRequestConfirm => '在本设备上确认';
+
+  @override
+  String get privacyRequestConfirmed => '设备确认已完成，请求处理尚未完成。';
+
+  @override
+  String get privacyRequestInvalid => '请检查受理编号和请求代码。';
+
+  @override
+  String get privacyRequestAuthentication => '无法验证设备，请稍后重试。';
+
+  @override
+  String get privacyRequestRateLimited => '代码生成次数已达上限，请稍后重试。';
+
+  @override
+  String get privacyRequestConflict => '请求发生冲突，请检查输入内容。';
+
+  @override
+  String get privacyRequestUnavailable => '暂时无法使用，请稍后重试。';
+
+  @override
   String get occupationOfficeWorker => '公司职员（行政・销售助理）';
 
   @override
@@ -1455,17 +1653,14 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get settingPersonalDetailsNotice =>
-      '职业和出生日期为选填，保存在此设备上。仅在使用职业场景时才会将职业类型发送到服务器。出生日期不会发送到外部。';
-
-  @override
-  String get settingClearBirthDate => '清除出生日期';
+      '职业为选填，并保存在此设备上。仅在使用职业场景时才会将职业类型发送到服务器。';
 
   @override
   String get settingCallFeaturesUnavailable => '可设置通话字幕、翻译和通话后的反馈。';
 
   @override
   String get settingFeedbackExplanation =>
-      '启用后，通话期间会暂时保留您的发言文本，并在通话结束后发送给外部 AI，以更新当天的通话反馈。不会保存通话内容，服务器只保存反馈结果。无论是否开启字幕，都会处理发言文本。';
+      '启用后，无论字幕是否开启，通话期间都会在设备内存中临时保留您已确认的发言文本。通话结束后会将其发送至 OpenAI 生成反馈，仅将结果保存在设备上。用于分析的发言文本不会保存。关闭时会丢弃临时分析输入。您可在历史记录中删除结果。';
 
   @override
   String get settingFeedbackEnable => '开启设置';
@@ -1536,9 +1731,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get termsDraftNotice => '这是开发用临时文件。正式版本发布时会重新征求您的同意。';
 
   @override
-  String get termsAdultConfirmation => '我确认自己已年满18周岁。';
-
-  @override
   String get termsLoadError => '无法加载文件。在能够查看全文之前，无法进行同意操作。';
 
   @override
@@ -1596,6 +1788,9 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get calendarTitle => '学习日历';
 
   @override
+  String get calendarNavigationLabel => '日历';
+
+  @override
   String get calendarPreviousMonth => '上个月';
 
   @override
@@ -1615,7 +1810,7 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get calendarChatFeedbackConsent =>
-      '当天发送且仍保留在服务器上的近期聊天消息会发送给外部 AI 以生成反馈。反馈结果保存在服务器上，聊天记录另行保存。';
+      '当天发送并保存在此设备上的近期聊天消息会发送给 OpenAI 以生成反馈。结果保存在此设备上，可在此页面删除。';
 
   @override
   String get calendarDeleteFeedback => '删除当天反馈';
@@ -1628,6 +1823,9 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get calendarCallFeedbackFailed => '无法保存通话反馈。请在通话页面重试。';
+
+  @override
+  String get callFeedbackInsufficient => '本次通话的发言不足，无法生成反馈。';
 
   @override
   String get mockSettings => '设置';
@@ -1781,9 +1979,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get mockOccupation => '职业';
-
-  @override
-  String get mockBirthDate => '出生日期';
 
   @override
   String get mockOccupationStudent => '学生';
@@ -1942,6 +2137,9 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get videoCallMicMute => '麦克风静音';
 
   @override
+  String get videoCallSendTurnAndMute => '发送本轮发言并静音';
+
+  @override
   String get videoCallMicUnmute => '取消麦克风静音';
 
   @override
@@ -1959,7 +2157,7 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get videoCallQwenValidationNotice =>
-      '这是验证用通话。你的语音会经由 PC 上的验证中继发送至 Alibaba Cloud Model Studio（Qwen，新加坡）以生成回复。AI 回复音频在播放前会由 Amazon Transcribe（东京）转写，并由 OpenAI 进行安全检查。只播放通过检查的回复，字幕仅在与音频一致时显示。HaloLang 中继不保存音频和对话内容（各服务的处理遵循其各自条款）。你的同意会保存在此设备上；如果重要内容发生变化，我们会再次征求同意。';
+      '这是验证用通话。麦克风开启时，音频会经由 PC 上的验证中继发送至 Alibaba Cloud Model Studio（Qwen Realtime，新加坡），并自动检测发言结束。静音会停止发送音频。系统使用 OpenAI Moderation 检查 Qwen 的输入转写，仅在检查通过后生成回复。AI 回复文本也会在播放前接受检查，之后才播放完整回复音频。HaloLang 中继不保存音频和对话内容（各服务的处理遵循其各自条款）。你的同意会保存在此设备上；如果重要内容发生变化，我们会再次征求同意。';
 
   @override
   String get videoCallOnDeviceNotice =>
@@ -2300,11 +2498,35 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get mockPurchase => '购买';
 
   @override
+  String get subscriptionChangePlan => '更改为此方案';
+
+  @override
   String get mockRestore => '恢复购买';
 
   @override
   String get mockRenewalNotice =>
       '订阅会自动续费。请在App Store或Google Play的订阅设置中停止续费。恢复购买不会恢复对话记录。';
+
+  @override
+  String get subscriptionManageInStore => '在商店管理订阅';
+
+  @override
+  String get subscriptionRequestRefund => '向商店申请退款';
+
+  @override
+  String subscriptionExternalDestination(String url) {
+    return '跳转地址：$url';
+  }
+
+  @override
+  String get subscriptionRefundNotice => '退款资格由购买商店根据适用法律和商店流程决定，不保证退款。';
+
+  @override
+  String get subscriptionDeletionNotice => '删除应用或设备数据不会取消订阅。';
+
+  @override
+  String get subscriptionStoreOpenFailed =>
+      '无法打开页面。请复制上方显示的网址并在浏览器中打开，然后按照商店的说明停止续订或申请退款。';
 
   @override
   String get mockCommercialLaw => '特定商取引法相关信息';
@@ -2401,6 +2623,10 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   }
 
   @override
+  String get subscriptionTrialNotice =>
+      '符合条件的用户可享受3天免费试用。试用结束后将按显示的月费自动续订。资格由商店判定。';
+
+  @override
   String get subscriptionRestoreWaiting => '正在等待商店返回恢复结果。';
 
   @override
@@ -2408,7 +2634,7 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get feedbackConsent =>
-      '此聊天中最近保存的您的消息将发送给 OpenAI 进行分析。结果保存在服务器上，可以在此处删除，也可以随聊天删除。生成反馈有单独的每日额度，与聊天无关。';
+      '此聊天中保存在此设备上的近期消息将发送给 OpenAI 进行分析。结果保存在此设备上，可以在此处删除，也可以随聊天删除。生成反馈有单独的每日额度，与聊天无关。';
 
   @override
   String get feedbackDeleteConfirmation => '删除此反馈，保留原聊天。';
@@ -2435,6 +2661,22 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
       'other': '试着向对方提出一个后续问题。',
     });
     return '$_temp0';
+  }
+
+  @override
+  String get feedbackStrength => '本次对话中观察到的优点';
+
+  @override
+  String get feedbackNextStep => '下一步可以尝试';
+
+  @override
+  String feedbackEvidenceMessage(int messageIndex) {
+    return '依据：发言 $messageIndex';
+  }
+
+  @override
+  String feedbackEvidenceCallMessage(int sessionIndex, int messageIndex) {
+    return '第 $sessionIndex 次通话，发言 $messageIndex';
   }
 
   @override
@@ -2724,4 +2966,70 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get occupationNotSelected => '不选择';
+
+  @override
+  String get externalAiConsentTitle => '关于外部 AI 处理';
+
+  @override
+  String get externalAiConsentDraftNotice => '这是开发用的暂定文件。正式版发布时将再次确认您的同意。';
+
+  @override
+  String get externalAiConsentIntro =>
+      'HaloLang 的 AI 对话功能会将您输入的内容发送到外部 AI 服务进行处理。HaloLang 不会将发送的内容用于训练或质量改进。外部 AI 服务如何处理这些内容，请查看隐私政策。';
+
+  @override
+  String get externalAiConsentChatTitle => '聊天';
+
+  @override
+  String get externalAiConsentChatBody =>
+      '聊天内容和对话上下文会经由我们的服务器临时发送给 OpenAI，用于安全检查和生成回复。';
+
+  @override
+  String get externalAiConsentCallTitle => '语音通话（提供时）';
+
+  @override
+  String get externalAiConsentCallBody =>
+      '麦克风音频会经由 AWS 上的中继发送给 Qwen Realtime，用于语音识别、生成回复和语音合成。转写文本和 AI 回复由 OpenAI 进行安全检查。不会发送摄像头画面。';
+
+  @override
+  String get externalAiConsentFeedbackTitle => '对话回顾';
+
+  @override
+  String get externalAiConsentFeedbackBody =>
+      '生成回顾时，会将对话文本经由我们的服务器临时发送给 OpenAI，用于安全检查和生成回顾。';
+
+  @override
+  String get externalAiConsentHandlingTitle => '保存与保留';
+
+  @override
+  String get externalAiConsentHandlingBody =>
+      '我们不会在服务器上将对话内容保存为记录。外部 AI 服务可能会为监控滥用等目的在一定期间内保留数据。详情请查看隐私政策。';
+
+  @override
+  String get externalAiConsentDeclineTitle => '如果不同意';
+
+  @override
+  String get externalAiConsentDeclineBody =>
+      '即使不同意也可以使用本应用，但无法使用聊天、语音通话、回顾等使用 AI 的功能。开始使用这些功能时，可以重新表示同意。';
+
+  @override
+  String get externalAiConsentAccept => '同意';
+
+  @override
+  String get externalAiConsentDecline => '不同意并继续';
+
+  @override
+  String get externalAiConsentClose => '不同意并返回';
+
+  @override
+  String get externalAiConsentSaveFailed => '无法保存您的回答。请重试。';
+
+  @override
+  String get externalAiConsentOpen => '查看外部 AI 处理说明';
+
+  @override
+  String get chatExternalAiConsentRequired => '要使用聊天，需要同意由外部 AI 进行处理。';
+
+  @override
+  String get videoCallExternalAiConsentRequired => '要使用通话，需要同意由外部 AI 进行处理。';
 }

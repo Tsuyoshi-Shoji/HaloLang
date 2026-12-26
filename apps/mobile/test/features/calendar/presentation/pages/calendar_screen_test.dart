@@ -12,7 +12,11 @@ void main() {
     _useTallViewport(tester);
     final today = DateUtils.dateOnly(DateTime.now());
     final repository = _FeedbackRepository({
-      today: DailyFeedback(date: today, chat: _feedback(3), call: _feedback(4)),
+      today: DailyFeedback(
+        date: today,
+        chat: _feedback(3),
+        call: _feedback(4, sessionIndex: 1),
+      ),
     });
     await tester.pumpWidget(_app(repository));
     await tester.pumpAndSettle();
@@ -22,6 +26,10 @@ void main() {
     expect(find.text('通話'), findsOneWidget);
     expect(find.text('3 / 5'), findsNWidgets(5));
     expect(find.text('4 / 5'), findsNWidgets(5));
+    expect(find.text('Uses clear details.'), findsNWidgets(10));
+    expect(find.text('You organize your ideas clearly.'), findsNWidgets(2));
+    expect(find.text('Try adding a reason.'), findsNWidgets(2));
+    expect(find.text('通話 1 の発言 1'), findsNWidgets(2));
     expect(repository.loadedMonth, DateTime(today.year, today.month));
   });
 
@@ -34,7 +42,7 @@ void main() {
     final updateButton = find.text('チャットの振り返りを更新').first;
     await tester.tap(updateButton);
     await tester.pumpAndSettle();
-    expect(find.textContaining('この日に送信したチャット'), findsOneWidget);
+    expect(find.textContaining('この日のチャットで送信した'), findsOneWidget);
     await tester.tap(
       find.descendant(
         of: find.byType(AlertDialog),
@@ -65,11 +73,31 @@ Widget _app(FeedbackRepository repository) => MaterialApp(
   ),
 );
 
-ConversationFeedback _feedback(int score) => ConversationFeedback(
-  scores: {for (final axis in FeedbackAxis.values) axis: score},
-  hints: const [FeedbackHint.addReason],
-  createdAt: DateTime.now(),
-);
+ConversationFeedback _feedback(int score, {int? sessionIndex}) =>
+    ConversationFeedback(
+      scores: {for (final axis in FeedbackAxis.values) axis: score},
+      hints: const [FeedbackHint.addReason],
+      reasons: {
+        for (final axis in FeedbackAxis.values) axis: 'Uses clear details.',
+      },
+      evidenceMessageIndices: {
+        for (final axis in FeedbackAxis.values)
+          axis: [
+            FeedbackEvidence(messageIndex: 0, sessionIndex: sessionIndex),
+            if (score >= 4)
+              FeedbackEvidence(messageIndex: 1, sessionIndex: sessionIndex),
+          ],
+      },
+      strength: 'You organize your ideas clearly.',
+      strengthEvidenceMessageIndices: [
+        FeedbackEvidence(messageIndex: 0, sessionIndex: sessionIndex),
+      ],
+      nextStep: 'Try adding a reason.',
+      nextStepEvidenceMessageIndices: [
+        FeedbackEvidence(messageIndex: 0, sessionIndex: sessionIndex),
+      ],
+      createdAt: DateTime.now(),
+    );
 
 class _FeedbackRepository implements FeedbackRepository {
   _FeedbackRepository(this.entries);

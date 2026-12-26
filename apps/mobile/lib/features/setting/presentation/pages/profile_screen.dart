@@ -150,21 +150,12 @@ class ProfileScreen extends StatelessWidget {
           ),
           personalDetails: PersonalDetails(
             occupation: draft.occupation,
-            birthDate: draft.birthDate,
             enabled: !state.isSaving && !state.isPickingPhoto,
             onOccupationChanged: (occupation) => cubit.update((
               displayName: draft.displayName,
               learningLanguage: draft.learningLanguage,
               conversationMode: draft.conversationMode,
               occupation: occupation,
-              birthDate: draft.birthDate,
-            )),
-            onBirthDateChanged: (birthDate) => cubit.update((
-              displayName: draft.displayName,
-              learningLanguage: draft.learningLanguage,
-              conversationMode: draft.conversationMode,
-              occupation: draft.occupation,
-              birthDate: birthDate,
             )),
           ),
           nameError: isValidDisplayName(draft.displayName)
@@ -210,7 +201,6 @@ class ProfileScreen extends StatelessWidget {
             learningLanguage: draft.learningLanguage,
             conversationMode: draft.conversationMode,
             occupation: draft.occupation,
-            birthDate: draft.birthDate,
           )),
           onLanguageSelected: (language) {
             if (languages.contains(language) &&
@@ -222,7 +212,6 @@ class ProfileScreen extends StatelessWidget {
                 learningLanguage: language,
                 conversationMode: draft.conversationMode,
                 occupation: draft.occupation,
-                birthDate: draft.birthDate,
               ));
             }
           },
@@ -236,7 +225,6 @@ class ProfileScreen extends StatelessWidget {
                 learningLanguage: draft.learningLanguage,
                 conversationMode: mode,
                 occupation: draft.occupation,
-                birthDate: draft.birthDate,
               ));
             }
           },

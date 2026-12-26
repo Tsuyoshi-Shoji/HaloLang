@@ -37,7 +37,7 @@
 			<string>Editor</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>com.halolang.halolang</string>
+				<string>app.halolang.mobile</string>
 			</array>
 		</dict>
 	</array>

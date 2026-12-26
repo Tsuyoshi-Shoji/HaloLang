@@ -14,7 +14,6 @@ void main() {
     learningLanguage: LearningLanguage.zh,
     conversationMode: ConversationMode.business,
     occupation: null,
-    birthDate: null,
   );
   setUpAll(() => registerFallbackValue(original));
 
@@ -29,7 +28,6 @@ void main() {
       learningLanguage: original.learningLanguage,
       conversationMode: original.conversationMode,
       occupation: null,
-      birthDate: null,
     ), confirmedPlan: null);
     expect(result, isA<Success<void>>());
     final saved =
@@ -53,7 +51,6 @@ void main() {
               learningLanguage: LearningLanguage.en,
               conversationMode: ConversationMode.daily,
               occupation: null,
-              birthDate: null,
             )),
           );
           when(
@@ -64,7 +61,6 @@ void main() {
             learningLanguage: language,
             conversationMode: mode,
             occupation: null,
-            birthDate: null,
           ), confirmedPlan: plan);
           if (canSelectPreferences(plan, language, mode)) {
             expect(result, isA<Success<void>>());
@@ -87,46 +83,6 @@ void main() {
       confirmedPlan: Plan.premium,
     );
     expect((result as Failure<void>).kind, FailureKind.storage);
-    verifyNever(() => repository.saveWithPhoto(any(), any()));
-  });
-
-  test('端末の日付が戻ったとき、保存済みの生年月日を保って名前を変更できる', () async {
-    final repository = _ProfileRepository();
-    final futureDate = DateTime.now().add(const Duration(days: 2));
-    final date = DateTime(futureDate.year, futureDate.month, futureDate.day);
-    final stored = (
-      displayName: '名前',
-      learningLanguage: LearningLanguage.en,
-      conversationMode: ConversationMode.daily,
-      occupation: Occupation.student,
-      birthDate: date,
-    );
-    when(repository.load).thenAnswer((_) async => Success(stored));
-    when(
-      () => repository.saveWithPhoto(any(), any()),
-    ).thenAnswer((_) async => const Success(null));
-    final result = await EditProfileUseCase(repository)((
-      displayName: '変更',
-      learningLanguage: stored.learningLanguage,
-      conversationMode: stored.conversationMode,
-      occupation: stored.occupation,
-      birthDate: stored.birthDate,
-    ), confirmedPlan: null);
-    expect(result, isA<Success<void>>());
-  });
-
-  test('未来の生年月日を新たに選択したとき、保存しない', () async {
-    final repository = _ProfileRepository();
-    when(repository.load).thenAnswer((_) async => const Success(original));
-    final futureDate = DateTime.now().add(const Duration(days: 2));
-    final result = await EditProfileUseCase(repository)((
-      displayName: original.displayName,
-      learningLanguage: original.learningLanguage,
-      conversationMode: original.conversationMode,
-      occupation: null,
-      birthDate: DateTime(futureDate.year, futureDate.month, futureDate.day),
-    ), confirmedPlan: null);
-    expect(result, isA<Failure<void>>());
     verifyNever(() => repository.saveWithPhoto(any(), any()));
   });
 }

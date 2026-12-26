@@ -38,31 +38,11 @@ void main() {
     },
     act: (cubit) async {
       await cubit.load('ja');
-      await cubit.accept(isAdultConfirmed: false);
+      await cubit.accept();
     },
     expect: () => [
       const TermsState(loadStatus: OperationStatus.loading),
       const TermsState(loadStatus: OperationStatus.failure),
-    ],
-    verify: (_) => verifyNever(() => accept(any())),
-  );
-
-  blocTest<TermsCubit, TermsState>(
-    '18歳以上を確認していないとき、同意を保存しない',
-    build: () {
-      when(() => load('ja')).thenAnswer((_) async => const Success(documents));
-      return TermsCubit(load, accept);
-    },
-    act: (cubit) async {
-      await cubit.load('ja');
-      await cubit.accept(isAdultConfirmed: false);
-    },
-    expect: () => [
-      const TermsState(loadStatus: OperationStatus.loading),
-      const TermsState(
-        loadStatus: OperationStatus.success,
-        documents: documents,
-      ),
     ],
     verify: (_) => verifyNever(() => accept(any())),
   );
@@ -81,8 +61,8 @@ void main() {
     },
     act: (cubit) async {
       await cubit.load('ja');
-      await cubit.accept(isAdultConfirmed: true);
-      await cubit.accept(isAdultConfirmed: true);
+      await cubit.accept();
+      await cubit.accept();
     },
     expect: () => [
       const TermsState(loadStatus: OperationStatus.loading),

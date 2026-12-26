@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:halolang/core/database/app_database.dart';
+import 'package:halolang/core/database/conversation_database.dart';
 import 'package:halolang/core/database/database_opener.dart';
 import 'package:halolang/core/device/data/device_channel.dart';
 import 'package:halolang/core/logging/app_logger.dart';
@@ -21,6 +23,7 @@ class LocalStores {
     required this.settings,
     required this.chatSessions,
     this.appDatabase,
+    this.conversationDatabase,
     this.expiringData = const [],
   });
 
@@ -29,6 +32,7 @@ class LocalStores {
 
   /// 開けなかった場合は null（学習記録は利用不可になる）。
   final AppDatabase? appDatabase;
+  final ConversationDatabase? conversationDatabase;
 
   /// 保存期間を過ぎたら削除する対象。
   final List<ExpiringLocalData> expiringData;
@@ -42,6 +46,17 @@ Future<LocalStores> openLocalStores({
 }) async {
   AppDatabase? appDatabase;
   SettingsStore settings;
+  String? noBackupPath;
+  try {
+    noBackupPath = await channel.noBackupDirectory();
+    if (noBackupPath == null) {
+      AppLogger.warning('no_backup_directory_unavailable');
+    }
+  } on PlatformException {
+    AppLogger.warning('no_backup_directory_unavailable');
+  } on MissingPluginException {
+    AppLogger.warning('no_backup_directory_unavailable');
+  }
   try {
     final directory = await getApplicationSupportDirectory();
     final database = openAppDatabase(directory);
@@ -59,15 +74,17 @@ Future<LocalStores> openLocalStores({
   }
 
   ChatSessionRepository chatSessions;
+  ConversationDatabase? conversationDatabase;
   final expiring = <ExpiringLocalData>[];
   try {
-    final path = await channel.noBackupDirectory();
+    final path = noBackupPath;
     if (path == null) throw StateError('no_backup_directory');
     const keys = ConversationDatabaseKeyStore(deviceLocalSecureStorage);
     final database = await openConversationDatabase(
       directory: Directory(path),
       keys: keys,
     );
+    conversationDatabase = database;
     final repository = DriftChatSessionRepository(
       database,
       rotateKey: ConversationDatabaseKeyRotator(database, keys).rotate,
@@ -87,6 +104,7 @@ Future<LocalStores> openLocalStores({
     settings: settings,
     chatSessions: chatSessions,
     appDatabase: appDatabase,
+    conversationDatabase: conversationDatabase,
     expiringData: [
       ...expiring,
       if (appDatabase != null) LocalOccupationLearningRepository(appDatabase),

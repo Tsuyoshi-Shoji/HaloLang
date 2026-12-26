@@ -14,7 +14,6 @@ void main() {
     learningLanguage: LearningLanguage.en,
     conversationMode: ConversationMode.daily,
     occupation: null,
-    birthDate: null,
   );
   setUpAll(() => registerFallbackValue(profile));
 
@@ -35,7 +34,6 @@ void main() {
         learningLanguage: profile.learningLanguage,
         conversationMode: profile.conversationMode,
         occupation: null,
-        birthDate: null,
       ), confirmedPlan: null);
       expect((result as Failure<void>).kind, FailureKind.invalidInput);
       verifyNever(() => repository.save(any()));
@@ -54,7 +52,6 @@ void main() {
           learningLanguage: profile.learningLanguage,
           conversationMode: profile.conversationMode,
           occupation: null,
-          birthDate: null,
         ), confirmedPlan: null),
         isA<Success<void>>(),
       );
@@ -80,7 +77,6 @@ void main() {
               learningLanguage: language,
               conversationMode: mode,
               occupation: null,
-              birthDate: null,
             ), confirmedPlan: plan);
             final allowed = switch (plan) {
               Plan.premium => true,

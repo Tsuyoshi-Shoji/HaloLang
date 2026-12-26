@@ -7,14 +7,20 @@ import 'package:halolang/core/models/profile.dart';
 import 'package:halolang/core/storage/local_data_retention.dart';
 import 'package:halolang/features/feedback/domain/conversation_feedback.dart';
 import 'package:halolang/features/occupation_learning/domain/occupation_learning.dart';
+import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
 /// 学習記録は端末内のアプリ DB、場面カタログはサーバー（[OccupationSceneSource]）から取る。
 class LocalOccupationLearningRepository
     implements OccupationLearningRepository, ExpiringLocalData {
-  const LocalOccupationLearningRepository(this._database, {this.scenes});
+  const LocalOccupationLearningRepository(
+    this._database, {
+    this.scenes,
+    this.clock,
+  });
 
   final AppDatabase _database;
   final OccupationSceneSource? scenes;
+  final DateTime Function()? clock;
 
   @override
   Future<OccupationSceneCatalog> fetchScenes(Occupation occupation) {
@@ -34,8 +40,15 @@ class LocalOccupationLearningRepository
       AppLogger.warning('learning_records_load_failed');
       throw OccupationLearningFailure.unavailable;
     }
-    final records = [for (final row in rows) ?_restore(row)]
-      ..sort((first, second) => second.lastUsedAt.compareTo(first.lastUsedAt));
+    final now = (clock?.call() ?? DateTime.now()).toUtc();
+    final records = [
+      for (final row in rows)
+        if (row.lastUsedAt > 0 &&
+            row.lastUsedAt <= now.millisecondsSinceEpoch &&
+            row.lastUsedAt >
+                now.subtract(learningRecordRetention).millisecondsSinceEpoch)
+          ?_restore(row),
+    ]..sort((first, second) => second.lastUsedAt.compareTo(first.lastUsedAt));
     return records;
   }
 
@@ -59,6 +72,85 @@ class LocalOccupationLearningRepository
       );
 
   @override
+  Future<void> recordScenarioTurn({
+    required LearningLanguage learningLanguage,
+    required OccupationSceneCatalog catalog,
+    required OccupationScene scene,
+    required String userText,
+  }) async {
+    final existing = (await fetchRecords())
+        .where(
+          (record) =>
+              record.learningLanguage == learningLanguage &&
+              record.occupation == catalog.occupation,
+        )
+        .firstOrNull;
+    final usedVocabularyIds = <String>{};
+    final normalizedText = unorm.nfkc(userText).toLowerCase();
+    for (final item in catalog.scenes.expand((item) => item.vocabulary)) {
+      final term = item.terms[learningLanguage];
+      if (term == null || term.isEmpty) continue;
+      final normalizedTerm = unorm.nfkc(term).toLowerCase();
+      final matches = switch (learningLanguage) {
+        LearningLanguage.en => RegExp(
+          '(?<![\\p{L}\\p{N}])${RegExp.escape(normalizedTerm)}(?![\\p{L}\\p{N}])',
+          unicode: true,
+        ).hasMatch(normalizedText),
+        _ => normalizedText.contains(normalizedTerm),
+      };
+      if (matches) usedVocabularyIds.add(item.id);
+    }
+    await saveRecord(
+      LearningRecord(
+        learningLanguage: learningLanguage,
+        occupation: catalog.occupation,
+        practicedSceneIds: {...?existing?.practicedSceneIds, scene.sceneId},
+        presentedVocabularyIds: {
+          ...?existing?.presentedVocabularyIds,
+          ...scene.vocabulary.map((item) => item.id),
+        },
+        usedVocabularyIds: {
+          ...?existing?.usedVocabularyIds,
+          ...usedVocabularyIds,
+        },
+        hintCounts: existing?.hintCounts ?? const {},
+        lastUsedAt: (clock?.call() ?? DateTime.now()).toUtc(),
+      ),
+    );
+  }
+
+  @override
+  Future<void> recordFeedbackHints({
+    required LearningLanguage learningLanguage,
+    required Occupation occupation,
+    required List<FeedbackHint> hints,
+  }) async {
+    if (hints.isEmpty) return;
+    final existing = (await fetchRecords())
+        .where(
+          (record) =>
+              record.learningLanguage == learningLanguage &&
+              record.occupation == occupation,
+        )
+        .firstOrNull;
+    final hintCounts = <FeedbackHint, int>{...?existing?.hintCounts};
+    for (final hint in hints) {
+      hintCounts[hint] = (hintCounts[hint] ?? 0) + 1;
+    }
+    await saveRecord(
+      LearningRecord(
+        learningLanguage: learningLanguage,
+        occupation: occupation,
+        practicedSceneIds: existing?.practicedSceneIds ?? const {},
+        presentedVocabularyIds: existing?.presentedVocabularyIds ?? const {},
+        usedVocabularyIds: existing?.usedVocabularyIds ?? const {},
+        hintCounts: hintCounts,
+        lastUsedAt: (clock?.call() ?? DateTime.now()).toUtc(),
+      ),
+    );
+  }
+
+  @override
   Future<void> deleteRecord(
     LearningLanguage learningLanguage,
     Occupation occupation,
@@ -71,8 +163,13 @@ class LocalOccupationLearningRepository
   Future<void> deleteAllRecords() => _guard(_database.deleteAllLearningRecords);
 
   @override
-  Future<void> deleteExpired(DateTime now) => _database
-      .deleteLearningRecordsUsedBefore(now.subtract(learningRecordRetention));
+  Future<void> deleteExpired(DateTime now) =>
+      _database.deleteLearningRecordsUsedBefore(
+        now
+            .toUtc()
+            .subtract(learningRecordRetention)
+            .add(const Duration(milliseconds: 1)),
+      );
 
   Future<void> _guard(Future<void> Function() operation) async {
     try {

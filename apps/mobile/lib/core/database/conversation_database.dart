@@ -56,22 +56,90 @@ class ConversationFeedbacks extends Table {
   Set<Column<Object>> get primaryKey => {conversationId};
 }
 
+@DataClassName('DailyFeedbackRow')
+class DailyFeedbacks extends Table {
+  TextColumn get date => text()();
+  TextColumn get kind => text()();
+  TextColumn get json => text()();
+  IntColumn get createdAt => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {date, kind};
+}
+
 /// 会話 DB（conversations.sqlite）。
 ///
 /// SQLCipher で暗号化し、OS バックアップ対象外の場所に置く（`openConversationDatabase`）。
-@DriftDatabase(tables: [Conversations, Messages, ConversationFeedbacks])
+@DriftDatabase(
+  tables: [Conversations, Messages, ConversationFeedbacks, DailyFeedbacks],
+)
 class ConversationDatabase extends _$ConversationDatabase {
   ConversationDatabase(super.executor);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+    onUpgrade: (migrator, from, to) async {
+      if (from < 2) await migrator.createTable(dailyFeedbacks);
+    },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  Future<String?> loadConversationFeedback(String conversationId) async {
+    final row =
+        await (select(conversationFeedbacks)..where(
+              (feedback) => feedback.conversationId.equals(conversationId),
+            ))
+            .getSingleOrNull();
+    return row?.json;
+  }
+
+  Future<void> saveConversationFeedback(
+    String conversationId,
+    String json,
+    DateTime createdAt,
+  ) => into(conversationFeedbacks).insertOnConflictUpdate(
+    ConversationFeedbackRow(
+      conversationId: conversationId,
+      json: json,
+      createdAt: createdAt.toUtc().millisecondsSinceEpoch,
+    ),
+  );
+
+  Future<void> deleteConversationFeedback(String conversationId) => (delete(
+    conversationFeedbacks,
+  )..where((feedback) => feedback.conversationId.equals(conversationId))).go();
+
+  Future<List<DailyFeedbackRow>> loadDailyFeedbacks(String month) =>
+      (select(dailyFeedbacks)
+            ..where((feedback) => feedback.date.like('$month-%'))
+            ..orderBy([(feedback) => OrderingTerm.asc(feedback.date)]))
+          .get();
+
+  Future<void> saveDailyFeedback(
+    String date,
+    String kind,
+    String json,
+    DateTime createdAt,
+  ) => into(dailyFeedbacks).insertOnConflictUpdate(
+    DailyFeedbackRow(
+      date: date,
+      kind: kind,
+      json: json,
+      createdAt: createdAt.toUtc().millisecondsSinceEpoch,
+    ),
+  );
+
+  Future<void> deleteDailyFeedback(String date, String kind) =>
+      (delete(dailyFeedbacks)..where(
+            (feedback) =>
+                feedback.date.equals(date) & feedback.kind.equals(kind),
+          ))
+          .go();
 
   Future<List<(ConversationRow, List<MessageRow>)>> loadConversations() async {
     final conversationRows = await select(conversations).get();

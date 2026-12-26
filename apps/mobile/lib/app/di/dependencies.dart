@@ -5,21 +5,28 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:get_it/get_it.dart';
 import 'package:halolang/app/di/local_api_tls.dart';
 import 'package:halolang/app/di/local_stores.dart';
+import 'package:halolang/app/di/local_validation_call_entitlement.dart';
 import 'package:halolang/core/device/data/device_attestations.dart';
 import 'package:halolang/core/device/data/device_channel.dart';
 import 'package:halolang/core/device/data/device_token_client.dart';
 import 'package:halolang/core/device/data/platform_device_identity.dart';
 import 'package:halolang/core/device/domain/device_attestation.dart';
+import 'package:halolang/core/device/domain/device_identity.dart';
 import 'package:halolang/core/network/api_client.dart';
 import 'package:halolang/core/network/device_token_interceptor.dart';
+import 'package:halolang/core/storage/external_ai_consent.dart';
 import 'package:halolang/core/storage/local_data_retention.dart';
 import 'package:halolang/core/storage/secure_settings_store.dart';
 import 'package:halolang/features/call_list/application/call_list_cubit.dart';
 import 'package:halolang/features/calling/application/call_cubit.dart';
+import 'package:halolang/features/calling/application/call_history_deletion_coordinator.dart';
 import 'package:halolang/features/calling/data/flutter_sound_realtime_call_audio.dart';
+import 'package:halolang/features/calling/data/secure_call_history_deletion_hold_store.dart';
 import 'package:halolang/features/calling/data/local_call_consent_repository.dart';
 import 'package:halolang/features/calling/data/on_device_call_client.dart';
+import 'package:halolang/features/calling/data/web_socket_realtime_call_client.dart';
 import 'package:halolang/features/calling/domain/call_consent_repository.dart';
+import 'package:halolang/features/calling/domain/call_history_deletion_hold_store.dart';
 import 'package:halolang/features/calling/domain/on_device_speech.dart';
 import 'package:halolang/features/calling/domain/realtime_call_audio.dart';
 import 'package:halolang/features/calling/domain/realtime_call_client.dart';
@@ -30,6 +37,7 @@ import 'package:halolang/features/chat/application/delete_chat_history_use_case.
 import 'package:halolang/features/chat/data/device_token_chat_authorizer.dart';
 import 'package:halolang/features/chat/data/dio_ai_chat_client.dart';
 import 'package:halolang/features/chat/data/dio_ai_response_reporter.dart';
+import 'package:halolang/features/chat/data/external_ai_consent_gated_chat_client.dart';
 import 'package:halolang/features/chat/data/in_memory_chat_session_repository.dart';
 import 'package:halolang/features/chat/domain/ai_chat_client.dart';
 import 'package:halolang/features/chat/domain/ai_response_report.dart';
@@ -37,7 +45,9 @@ import 'package:halolang/features/chat/domain/chat_session_repository.dart';
 import 'package:halolang/features/chat_list/application/chat_list_cubit.dart';
 import 'package:halolang/features/feedback/data/dio_feedback_repository.dart';
 import 'package:halolang/features/feedback/domain/conversation_feedback.dart';
+import 'package:halolang/features/feedback/data/local_feedback_repository.dart';
 import 'package:halolang/features/initial_settings/presentation/bloc/initial_settings_cubit.dart';
+import 'package:halolang/features/terms/presentation/bloc/external_ai_consent_cubit.dart';
 import 'package:halolang/features/occupation_learning/data/dio_occupation_learning_repository.dart';
 import 'package:halolang/features/occupation_learning/data/local_occupation_learning_repository.dart';
 import 'package:halolang/features/occupation_learning/domain/occupation_learning.dart';
@@ -48,6 +58,7 @@ import 'package:halolang/features/setting/application/fetch_entitlement_use_case
 import 'package:halolang/features/setting/application/load_profile_use_case.dart';
 import 'package:halolang/features/setting/application/save_profile_use_case.dart';
 import 'package:halolang/features/setting/data/device_profile_photo_picker.dart';
+import 'package:halolang/features/setting/data/dio_privacy_request_gateway.dart';
 import 'package:halolang/features/setting/data/dio_store_subscriptions.dart';
 import 'package:halolang/features/setting/data/local_call_preferences_repository.dart';
 import 'package:halolang/features/setting/data/local_profile_repository.dart';
@@ -56,6 +67,7 @@ import 'package:halolang/features/setting/domain/call_preferences_repository.dar
 import 'package:halolang/features/setting/domain/entitlement_repository.dart';
 import 'package:halolang/features/setting/domain/profile_photo_picker.dart';
 import 'package:halolang/features/setting/domain/profile_repository.dart';
+import 'package:halolang/features/setting/domain/privacy_request_gateway.dart';
 import 'package:halolang/features/setting/domain/store_subscriptions.dart';
 import 'package:halolang/features/setting/presentation/bloc/call_preferences_cubit.dart';
 import 'package:halolang/features/setting/presentation/bloc/entitlement_cubit.dart';
@@ -76,6 +88,7 @@ import 'package:in_app_purchase/in_app_purchase.dart';
 
 /// 端末トークンの検証を省略できるローカル開発用ホスト（debug ビルドのみ）。
 const localDevelopmentHosts = {'localhost', '127.0.0.1', '10.0.2.2'};
+const localValidationFeedbackEntitlement = 'localValidationChatFeedback';
 
 /// DI コンテナを組み立てる。
 ///
@@ -101,8 +114,23 @@ GetIt createDependencies({
   final sessions = localStores?.chatSessions ?? InMemoryChatSessionRepository();
 
   const apiBaseUrl = String.fromEnvironment('API_BASE_URL');
+  const qwenValidationWsUrl = String.fromEnvironment('QWEN_VALIDATION_WS_URL');
+  const validationDeviceId = String.fromEnvironment(
+    'LOCAL_VALIDATION_DEVICE_ID',
+  );
   final apiBase = aiChatClient == null ? _apiBaseUri(apiBaseUrl) : null;
+  final localValidationEnabled =
+      kDebugMode &&
+      const bool.fromEnvironment('ENABLE_QWEN_VALIDATION_CALLS') &&
+      apiBase != null &&
+      localDevelopmentHosts.contains(apiBase.host) &&
+      _qwenValidationWsUri(qwenValidationWsUrl) != null &&
+      RegExp(
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+      ).hasMatch(validationDeviceId);
+  AccessTokenProvider? callTokenProvider;
   AiChatClient? remoteChatClient;
+  ApiClient? feedbackApi;
   DioStoreSubscriptions? storeSubscriptions;
   OccupationSceneSource? sceneSource;
   if (apiBase != null) {
@@ -123,15 +151,19 @@ GetIt createDependencies({
 
     final tokens = DeviceTokenClient(
       dio: createDio(),
-      identity: PlatformDeviceIdentity(
-        storage: deviceLocalSecureStorage,
-        useBlockStore: defaultTargetPlatform == TargetPlatform.android,
-      ),
+      identity: localValidationEnabled
+          ? _ValidationDeviceIdentity(validationDeviceId)
+          : PlatformDeviceIdentity(
+              storage: deviceLocalSecureStorage,
+              useBlockStore: defaultTargetPlatform == TargetPlatform.android,
+            ),
       attestation: _attestationFor(apiBase),
     );
+    callTokenProvider = tokens;
     final apiDio = createDio();
     apiDio.interceptors.add(DeviceTokenInterceptor(tokens, apiDio));
     final api = ApiClient(apiDio);
+    feedbackApi = api;
     // チャットは SSE のため、認可ヘッダーを自前で付ける（Interceptor なし）。
     remoteChatClient = DioAiChatClient(
       createDio(),
@@ -142,6 +174,11 @@ GetIt createDependencies({
     dependencies
       ..registerSingleton<AccessTokenProvider>(tokens)
       ..registerSingleton<AiResponseReporter>(DioAiResponseReporter(api));
+    if (const bool.fromEnvironment('ENABLE_PRIVACY_REQUESTS')) {
+      dependencies.registerSingleton<PrivacyRequestGateway>(
+        DioPrivacyRequestGateway(api),
+      );
+    }
     if (const bool.fromEnvironment('ENABLE_STORE_BILLING')) {
       final subscriptions = storeSubscriptions = DioStoreSubscriptions(
         api,
@@ -153,17 +190,32 @@ GetIt createDependencies({
         subscriptions,
         dispose: (_) => subscriptions.dispose(),
       );
-      if (const bool.fromEnvironment('ENABLE_CHAT_FEEDBACK')) {
-        dependencies.registerSingleton<FeedbackRepository>(
-          DioFeedbackRepository(api),
-        );
-      }
     }
   }
   final appDatabase = localStores?.appDatabase;
   if (appDatabase != null) {
     dependencies.registerSingleton<OccupationLearningRepository>(
       LocalOccupationLearningRepository(appDatabase, scenes: sceneSource),
+    );
+  }
+  final api = feedbackApi;
+  final conversationDatabase = localStores?.conversationDatabase;
+  if (const bool.fromEnvironment('ENABLE_CHAT_FEEDBACK') &&
+      api != null &&
+      conversationDatabase != null) {
+    dependencies.registerSingleton<FeedbackRepository>(
+      LocalFeedbackRepository(
+        remote: DioFeedbackRepository(
+          api,
+          externalAiGate: ExternalAiConsent(store),
+        ),
+        database: conversationDatabase,
+        sessions: sessions,
+        occupationLearning:
+            dependencies.isRegistered<OccupationLearningRepository>()
+            ? dependencies<OccupationLearningRepository>()
+            : null,
+      ),
     );
   }
   if (localStores != null) {
@@ -175,6 +227,33 @@ GetIt createDependencies({
       kDebugMode &&
       onDeviceCallApi != null &&
       (onDeviceSpeechFactory != null || onDeviceSpeechLoader != null);
+  final qwenValidationEndpoint =
+      kDebugMode && const bool.fromEnvironment('ENABLE_QWEN_VALIDATION_CALLS')
+      ? _qwenValidationWsUri(qwenValidationWsUrl)
+      : null;
+  final qwenValidationClient =
+      qwenValidationEndpoint == null || callTokenProvider == null
+      ? null
+      : WebSocketRealtimeCallClient(
+          endpoint: qwenValidationEndpoint,
+          authorizer: callTokenProvider,
+          localCaBase64: const String.fromEnvironment('API_LOCAL_CA_BASE64'),
+        );
+  final localValidationEntitlement =
+      localValidationEnabled && feedbackApi != null
+      ? LocalValidationCallEntitlement(feedbackApi)
+      : null;
+  final validationEntitlement = localValidationEntitlement != null
+      ? FetchEntitlementUseCase(localValidationEntitlement)
+      : null;
+  if (localValidationEnabled &&
+      const bool.fromEnvironment('ENABLE_CHAT_FEEDBACK') &&
+      feedbackApi != null) {
+    dependencies.registerSingleton<FetchEntitlementUseCase>(
+      FetchEntitlementUseCase(LocalValidationFeedbackEntitlement(feedbackApi)),
+      instanceName: localValidationFeedbackEntitlement,
+    );
+  }
   dependencies
     ..registerSingleton<OnDeviceCallAvailability>(
       OnDeviceCallAvailability(onDeviceCallsEnabled),
@@ -185,7 +264,13 @@ GetIt createDependencies({
       LocalCallPreferencesRepository(store),
     )
     ..registerSingleton<CallConsentRepository>(
-      LocalCallConsentRepository(store),
+      !onDeviceCallsEnabled && qwenValidationClient != null
+          ? LocalCallConsentRepository(
+              store,
+              key: 'halolang.qwen_validation_call_consent',
+              noticeVersion: '2',
+            )
+          : LocalCallConsentRepository(store),
     )
     ..registerSingleton<ProfilePhotoPicker>(
       profilePhotoPicker ?? DeviceProfilePhotoPicker(ImagePicker()),
@@ -195,24 +280,49 @@ GetIt createDependencies({
     )
     ..registerSingleton<EntitlementRepository>(
       entitlementRepository ??
+          (const bool.fromEnvironment('ENABLE_ALL_PLAN_VALIDATION')
+              ? localValidationEntitlement
+              : null) ??
           storeSubscriptions ??
           const UnavailableEntitlementRepository(),
     )
     ..registerSingleton<AiChatClient>(
-      aiChatClient ?? remoteChatClient ?? const UnavailableAiChatClient(),
+      aiChatClient ??
+          (remoteChatClient == null
+              ? null
+              : ExternalAiConsentGatedChatClient(
+                  remoteChatClient,
+                  ExternalAiConsent(store),
+                )) ??
+          const UnavailableAiChatClient(),
     )
     ..registerSingleton<RealtimeCallClient>(
-      realtimeCallClient ?? const UnavailableRealtimeCallClient(),
+      realtimeCallClient ??
+          qwenValidationClient ??
+          const UnavailableRealtimeCallClient(),
     )
     ..registerFactory<RealtimeCallAudio>(FlutterSoundRealtimeCallAudio.new)
     ..registerSingleton<ChatSessionRepository>(sessions)
+    ..registerSingleton<CallHistoryDeletionHoldStore>(
+      const SecureCallHistoryDeletionHoldStore(),
+    )
+    ..registerSingleton<CallHistoryDeletionCoordinator>(
+      CallHistoryDeletionCoordinator(
+        dependencies<CallHistoryDeletionHoldStore>(),
+      ),
+    )
     ..registerFactory(
-      () => DeleteChatHistoryUseCase(dependencies<ChatSessionRepository>()),
+      () => DeleteChatHistoryUseCase(
+        dependencies<ChatSessionRepository>(),
+        callHistoryDeletionCoordinator:
+            dependencies<CallHistoryDeletionCoordinator>(),
+      ),
     )
     ..registerFactory(
       () => ResolveStartupStepUseCase(
         dependencies<StartupRepository>(),
         dependencies<ProfileRepository>(),
+        ExternalAiConsent(store),
       ),
     )
     ..registerFactory(
@@ -265,7 +375,7 @@ GetIt createDependencies({
     ..registerFactory(
       () => CallListCubit(
         dependencies<LoadProfileUseCase>(),
-        dependencies<FetchEntitlementUseCase>(),
+        validationEntitlement ?? dependencies<FetchEntitlementUseCase>(),
       ),
     )
     ..registerFactory(() {
@@ -285,16 +395,26 @@ GetIt createDependencies({
       return CallCubit(
         onDeviceClient ?? dependencies<RealtimeCallClient>(),
         dependencies<LoadProfileUseCase>(),
-        onDeviceCallsEnabled
+        onDeviceCallsEnabled || qwenValidationClient != null
             ? FlutterSoundRealtimeCallAudio(recordSampleRate: 16000)
             : dependencies<RealtimeCallAudio>(),
+        historyDeletionCoordinator:
+            dependencies<CallHistoryDeletionCoordinator>(),
         usesOnDeviceSpeech: onDeviceCallsEnabled,
+        usesQwenValidation:
+            !onDeviceCallsEnabled && qwenValidationClient != null,
         consentRepository: dependencies<CallConsentRepository>(),
+        externalAiGate: onDeviceClient != null || qwenValidationClient != null
+            ? ExternalAiConsent(store)
+            : null,
         callPreferences: dependencies<CallPreferencesUseCase>(),
-        feedbackRepository: dependencies.isRegistered<FeedbackRepository>()
+        feedbackRepository:
+            (!localValidationEnabled || qwenValidationClient != null) &&
+                dependencies.isRegistered<FeedbackRepository>()
             ? dependencies<FeedbackRepository>()
             : null,
-        fetchEntitlement: dependencies<FetchEntitlementUseCase>(),
+        fetchEntitlement:
+            validationEntitlement ?? dependencies<FetchEntitlementUseCase>(),
       );
     })
     ..registerFactory(
@@ -309,6 +429,7 @@ GetIt createDependencies({
         dependencies<AcceptTermsUseCase>(),
       ),
     )
+    ..registerFactory(() => ExternalAiConsentCubit(ExternalAiConsent(store)))
     ..registerFactory(
       () => InitialSettingsCubit(dependencies<SaveProfileUseCase>()),
     )
@@ -326,6 +447,15 @@ GetIt createDependencies({
       () => CallPreferencesCubit(dependencies<CallPreferencesUseCase>()),
     );
   return dependencies;
+}
+
+class _ValidationDeviceIdentity implements DeviceIdentity {
+  const _ValidationDeviceIdentity(this.id);
+
+  final String id;
+
+  @override
+  Future<String> loadDeviceId() async => id;
 }
 
 /// iOS / Android のみ。debug ビルドのローカル開発ホストだけ端末証明を省略する。
@@ -361,5 +491,19 @@ Uri? _apiBaseUri(String value) {
   }
   // リリースビルドではローカル開発ホストに接続しない。
   if (!kDebugMode && localDevelopmentHosts.contains(uri.host)) return null;
+  return uri;
+}
+
+Uri? _qwenValidationWsUri(String value) {
+  final uri = Uri.tryParse(value);
+  if (uri == null ||
+      uri.scheme != 'wss' ||
+      !localDevelopmentHosts.contains(uri.host) ||
+      uri.path != '/v1/validation/qwen-call' ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasQuery ||
+      uri.hasFragment) {
+    return null;
+  }
   return uri;
 }

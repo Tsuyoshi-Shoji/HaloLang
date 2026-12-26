@@ -14,13 +14,13 @@ If subscriptions are sold, the price shown by the App Store or Google Play at pu
 
 Product and delivery: A monthly HaloLang subscription. Access begins after the store confirms the purchase and the server verifies the entitlement. Sales will remain closed until voice calling has passed implementation, safety, and cost validation.
 
-Free trial: Whether a trial is offered and its duration have not been decided. Trial terms will not be displayed until confirmed in the store products.
+Free trial: A three-day Premium free trial is planned, subject to eligibility determined by the store. Unless canceled before the trial ends in accordance with the store's terms, it is planned to renew automatically as a paid subscription after the trial. Check the actual charge and renewal terms on the store screen at purchase.
 
-Usage allowance: Standard is planned as chat-only. Premium calls are planned to allow up to 30 minutes per day and 930 minutes per month, with daily reset at 00:00 Japan time and no rollover. Final terms will be confirmed before release.
+Usage allowance: Standard is planned as chat-only. Premium calls are planned to allow up to 30 minutes per call and 900 minutes per month, with the monthly allowance resetting at 00:00 Japan time on the first of each month and no rollover. Final terms will be confirmed before release.
 
 Payment method and timing: The payment method registered with the App Store or Google Play is charged by the store at purchase and each renewal. Review the price, trial end date, and renewal cycle shown by the store.
 
-Cancellation: Cancel in the subscription settings of the store where you purchased. Access continues until the expiration date reported by the store. Deleting your account or uninstalling the app does not cancel the subscription.
+Cancellation: Cancel in the subscription settings of the store where you purchased. Access continues until the expiration date reported by the store. Deleting data or uninstalling the app does not cancel the subscription.
 
 Refunds: Submit refund requests through the store where you purchased and follow its applicable process and rules. This disclosure does not limit rights provided by law.
 

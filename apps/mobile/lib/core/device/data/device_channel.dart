@@ -26,7 +26,7 @@ const legacySettingsSecureStorage = FlutterSecureStorage(
 class DeviceChannel {
   const DeviceChannel([this._channel = const MethodChannel(channelName)]);
 
-  static const channelName = 'com.halolang/device';
+  static const channelName = 'app.halolang.mobile/device';
 
   final MethodChannel _channel;
 

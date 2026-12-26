@@ -9,6 +9,50 @@ class AppLocalizationsKo extends AppLocalizations {
   AppLocalizationsKo([String locale = 'ko']) : super(locale);
 
   @override
+  String get privacyRequestTitle => '문의 및 개인정보 요청';
+
+  @override
+  String get privacyRequestInstructions =>
+      '외부 양식으로 문의해 주세요. 양식, 안내 및 답변은 일본어로만 제공됩니다. 개인정보 요청은 코드 없이도 접수할 수 있습니다. 이 기기의 서버 기록을 확인하려면 코드를 발급하고 양식을 제출한 뒤 이 기기에서 확인하세요.';
+
+  @override
+  String get privacyRequestOpenForm => '문의 양식 열기';
+
+  @override
+  String get privacyRequestIssueCode => '요청 코드 발급';
+
+  @override
+  String get privacyRequestCodeInstructions =>
+      '코드는 지금만 표시됩니다. 양식에 입력한 뒤 이 기기에서 접수 번호와 코드를 확인하세요.';
+
+  @override
+  String get privacyRequestCaseNumber => '접수 번호';
+
+  @override
+  String get privacyRequestCode => '요청 코드';
+
+  @override
+  String get privacyRequestConfirm => '이 기기에서 확인';
+
+  @override
+  String get privacyRequestConfirmed => '기기 확인이 완료되었습니다. 요청 처리는 아직 완료되지 않았습니다.';
+
+  @override
+  String get privacyRequestInvalid => '접수 번호와 요청 코드를 확인하세요.';
+
+  @override
+  String get privacyRequestAuthentication => '기기를 확인할 수 없습니다. 나중에 다시 시도하세요.';
+
+  @override
+  String get privacyRequestRateLimited => '코드 발급 한도에 도달했습니다. 나중에 다시 시도하세요.';
+
+  @override
+  String get privacyRequestConflict => '요청이 충돌했습니다. 입력 내용을 확인하세요.';
+
+  @override
+  String get privacyRequestUnavailable => '이용할 수 없습니다. 나중에 다시 시도하세요.';
+
+  @override
   String get occupationOfficeWorker => '회사원 (일반·영업 사무)';
 
   @override
@@ -97,10 +141,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingPersonalDetailsNotice =>
-      '직업과 생년월일은 선택 사항이며 이 기기에 저장됩니다. 직업은 직업별 시나리오를 사용할 때만 직업 종류를 서버로 전송합니다. 생년월일은 외부로 전송하지 않습니다.';
-
-  @override
-  String get settingClearBirthDate => '생년월일 지우기';
+      '직업은 선택 사항이며 이 기기에 저장됩니다. 직업별 시나리오를 사용할 때만 직업 종류를 서버로 전송합니다.';
 
   @override
   String get settingCallFeaturesUnavailable =>
@@ -108,7 +149,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingFeedbackExplanation =>
-      '켜면 통화 중 본인 발화 텍스트를 일시 보관하고 통화 종료 후 외부 AI로 보내 당일 통화 피드백을 업데이트합니다. 대화 내용은 저장하지 않고 피드백 결과만 서버에 저장합니다. 자막 설정과 관계없이 발화 텍스트를 처리합니다.';
+      '켜면 자막 설정과 관계없이 확정된 본인 발화 텍스트를 통화 중 기기 메모리에 일시 보관합니다. 통화 후 OpenAI로 보내 피드백을 생성하고 결과만 기기에 저장합니다. 분석용 발화 텍스트는 저장하지 않습니다. 끄면 분석용 임시 입력을 삭제합니다. 결과는 기록에서 삭제할 수 있습니다.';
 
   @override
   String get settingFeedbackEnable => '설정 켜기';
@@ -183,9 +224,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get termsDraftNotice => '개발용 임시 문서입니다. 정식 버전이 공개되면 다시 동의를 받습니다.';
 
   @override
-  String get termsAdultConfirmation => '만 18세 이상임을 확인합니다.';
-
-  @override
   String get termsLoadError => '문서를 불러오지 못했습니다. 전문을 확인할 수 있을 때까지 동의할 수 없습니다.';
 
   @override
@@ -244,6 +282,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get calendarTitle => '학습 캘린더';
 
   @override
+  String get calendarNavigationLabel => '캘린더';
+
+  @override
   String get calendarPreviousMonth => '이전 달';
 
   @override
@@ -263,7 +304,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get calendarChatFeedbackConsent =>
-      '이날 채팅에서 보낸 메시지 중 서버에 남아 있는 최근 메시지를 외부 AI로 전송해 피드백을 생성합니다. 피드백 결과는 서버에 저장되며 채팅 기록은 별도로 저장됩니다.';
+      '이날 채팅에서 보낸 메시지 중 이 기기에 저장된 최근 메시지를 OpenAI에 전송해 피드백을 생성합니다. 결과는 이 기기에 저장되며 이 화면에서 삭제할 수 있습니다.';
 
   @override
   String get calendarDeleteFeedback => '이 날짜의 피드백 삭제';
@@ -278,6 +319,9 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get calendarCallFeedbackFailed =>
       '통화 피드백을 저장하지 못했습니다. 통화 화면에서 다시 시도해 주세요.';
+
+  @override
+  String get callFeedbackInsufficient => '통화 중 발화가 부족하여 피드백을 만들 수 없습니다.';
 
   @override
   String get mockSettings => '설정';
@@ -431,9 +475,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get mockOccupation => '직업';
-
-  @override
-  String get mockBirthDate => '생년월일';
 
   @override
   String get mockOccupationStudent => '학생';
@@ -594,6 +635,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get videoCallMicMute => '마이크 음소거';
 
   @override
+  String get videoCallSendTurnAndMute => '발화를 전송하고 마이크 음소거';
+
+  @override
   String get videoCallMicUnmute => '음소거 해제';
 
   @override
@@ -611,7 +655,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get videoCallQwenValidationNotice =>
-      '검증용 통화입니다. 음성은 PC의 검증용 중계를 거쳐 답변 생성을 위해 Alibaba Cloud Model Studio(Qwen, 싱가포르)로 전송됩니다. AI 답변 음성은 재생 전에 Amazon Transcribe(도쿄)로 받아쓰고 OpenAI로 안전성을 검사합니다. 검사를 통과한 답변만 재생하며, 자막은 음성과 일치할 때만 표시합니다. HaloLang 중계는 음성과 대화 내용을 저장하지 않습니다(각 서비스의 취급은 각 사의 조건을 따릅니다). 동의는 이 기기에 저장되며, 중요한 내용이 변경되면 다시 확인합니다.';
+      '검증용 통화입니다. 마이크가 켜져 있는 동안 음성이 PC의 검증용 중계를 거쳐 Alibaba Cloud Model Studio(Qwen Realtime, 싱가포르)로 전송되며 발화 종료를 자동 감지합니다. 음소거하면 음성 전송이 중지됩니다. Qwen의 입력 전사를 OpenAI Moderation으로 검사하며, 통과한 경우에만 답변을 생성합니다. AI 답변 텍스트도 재생 전에 검사하고, 통과한 전체 답변 음성만 재생합니다. HaloLang 중계는 음성과 대화 내용을 저장하지 않습니다(각 서비스의 취급은 각 사의 조건을 따릅니다). 동의는 이 기기에 저장되며, 중요한 내용이 변경되면 다시 확인합니다.';
 
   @override
   String get videoCallOnDeviceNotice =>
@@ -962,11 +1006,36 @@ class AppLocalizationsKo extends AppLocalizations {
   String get mockPurchase => '구매';
 
   @override
+  String get subscriptionChangePlan => '이 플랜으로 변경';
+
+  @override
   String get mockRestore => '구매 복원';
 
   @override
   String get mockRenewalNotice =>
       '구독은 자동 갱신됩니다. App Store 또는 Google Play의 구독 설정에서 자동 갱신을 중지하세요. 구매 복원으로 대화 기록은 복원되지 않습니다.';
+
+  @override
+  String get subscriptionManageInStore => '스토어에서 구독 관리';
+
+  @override
+  String get subscriptionRequestRefund => '스토어에 환불 요청';
+
+  @override
+  String subscriptionExternalDestination(String url) {
+    return '이동할 주소: $url';
+  }
+
+  @override
+  String get subscriptionRefundNotice =>
+      '환불 가능 여부는 관련 법률과 스토어 절차에 따라 구매 스토어가 결정하며, 환불을 보장하지 않습니다.';
+
+  @override
+  String get subscriptionDeletionNotice => '앱이나 기기 데이터를 삭제해도 구독은 해지되지 않습니다.';
+
+  @override
+  String get subscriptionStoreOpenFailed =>
+      '페이지를 열 수 없습니다. 위에 표시된 URL을 복사해 브라우저에서 열고 자동 갱신 중지 또는 환불 요청 안내를 따르세요.';
 
   @override
   String get mockCommercialLaw => '특정상거래법에 따른 표시';
@@ -1064,6 +1133,10 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get subscriptionTrialNotice =>
+      '자격이 있는 고객에게 3일 무료 체험이 제공됩니다. 체험 종료 후 표시된 월 요금으로 자동 갱신됩니다. 자격은 스토어에서 판단합니다.';
+
+  @override
   String get subscriptionRestoreWaiting => '스토어의 복원 결과를 기다리는 중입니다.';
 
   @override
@@ -1072,7 +1145,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get feedbackConsent =>
-      '이 채팅에 저장된 최근 메시지를 OpenAI에 보내 분석합니다. 결과는 서버에 저장되며 여기서 또는 채팅을 삭제하여 지울 수 있습니다. 피드백 생성에는 채팅과 별도의 일일 한도가 있습니다.';
+      '이 채팅에서 이 기기에 저장된 최근 메시지를 OpenAI에 보내 분석합니다. 결과는 이 기기에 저장되며 여기서 또는 채팅을 삭제하여 지울 수 있습니다. 피드백 생성에는 채팅과 별도의 일일 한도가 있습니다.';
 
   @override
   String get feedbackDeleteConfirmation => '원래 채팅은 유지하고 이 피드백만 삭제합니다.';
@@ -1101,6 +1174,22 @@ class AppLocalizationsKo extends AppLocalizations {
       'other': '상대방에게 이어지는 질문을 해 보세요.',
     });
     return '$_temp0';
+  }
+
+  @override
+  String get feedbackStrength => '이번 대화에서 관찰된 강점';
+
+  @override
+  String get feedbackNextStep => '다음에 시도해 볼 점';
+
+  @override
+  String feedbackEvidenceMessage(int messageIndex) {
+    return '근거: 발화 $messageIndex';
+  }
+
+  @override
+  String feedbackEvidenceCallMessage(int sessionIndex, int messageIndex) {
+    return '$sessionIndex번째 통화, 발화 $messageIndex';
   }
 
   @override
@@ -1400,4 +1489,72 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get occupationNotSelected => '선택 안 함';
+
+  @override
+  String get externalAiConsentTitle => '외부 AI 처리에 대하여';
+
+  @override
+  String get externalAiConsentDraftNotice =>
+      '개발용 임시 문서입니다. 정식판 공개 시 다시 동의를 확인합니다.';
+
+  @override
+  String get externalAiConsentIntro =>
+      'HaloLang의 AI 대화 기능은 입력한 내용을 외부 AI 서비스로 보내 처리합니다. HaloLang은 보낸 내용을 학습이나 품질 개선에 사용하지 않습니다. 외부 AI 서비스의 처리 방식은 개인정보 처리방침을 확인하세요.';
+
+  @override
+  String get externalAiConsentChatTitle => '채팅';
+
+  @override
+  String get externalAiConsentChatBody =>
+      '채팅 내용과 대화 맥락을 HaloLang 서버를 거쳐 OpenAI로 일시적으로 보내 안전성 확인과 응답 생성에 사용합니다.';
+
+  @override
+  String get externalAiConsentCallTitle => '음성 통화(제공 시)';
+
+  @override
+  String get externalAiConsentCallBody =>
+      '마이크 음성을 AWS의 중계를 거쳐 Qwen Realtime으로 보내 음성 인식, 응답 생성, 음성 합성에 사용합니다. 받아쓰기와 AI 응답은 OpenAI에서 안전성을 확인합니다. 카메라 영상은 보내지 않습니다.';
+
+  @override
+  String get externalAiConsentFeedbackTitle => '대화 돌아보기';
+
+  @override
+  String get externalAiConsentFeedbackBody =>
+      '돌아보기를 만들 때 대화 텍스트를 HaloLang 서버를 거쳐 OpenAI로 일시적으로 보내 안전성 확인과 돌아보기 생성에 사용합니다.';
+
+  @override
+  String get externalAiConsentHandlingTitle => '저장 및 보존';
+
+  @override
+  String get externalAiConsentHandlingBody =>
+      '대화 내용은 HaloLang 서버에 기록으로 저장하지 않습니다. 외부 AI 서비스는 부정 이용 감시 등을 위해 일정 기간 데이터를 보관할 수 있습니다. 자세한 내용은 개인정보 처리방침을 확인하세요.';
+
+  @override
+  String get externalAiConsentDeclineTitle => '동의하지 않는 경우';
+
+  @override
+  String get externalAiConsentDeclineBody =>
+      '동의하지 않아도 앱을 사용할 수 있지만 채팅, 음성 통화, 돌아보기 등 AI를 사용하는 기능은 이용할 수 없습니다. 이러한 기능을 시작할 때 다시 동의할 수 있습니다.';
+
+  @override
+  String get externalAiConsentAccept => '동의합니다';
+
+  @override
+  String get externalAiConsentDecline => '동의하지 않고 계속';
+
+  @override
+  String get externalAiConsentClose => '동의하지 않고 돌아가기';
+
+  @override
+  String get externalAiConsentSaveFailed => '답변을 저장하지 못했습니다. 다시 시도해 주세요.';
+
+  @override
+  String get externalAiConsentOpen => '외부 AI 처리 설명 확인';
+
+  @override
+  String get chatExternalAiConsentRequired => '채팅을 사용하려면 외부 AI 처리에 동의해야 합니다.';
+
+  @override
+  String get videoCallExternalAiConsentRequired =>
+      '통화를 사용하려면 외부 AI 처리에 동의해야 합니다.';
 }

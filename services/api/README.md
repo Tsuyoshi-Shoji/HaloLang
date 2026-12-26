@@ -42,9 +42,15 @@
 
 ローカル（`CHAT_ENV=local`、Lambda 外）でも、チャット等の API には匿名端末アクセストークンが必要です。端末の登録情報とチャレンジはメモリ上の `MemoryDeviceRepository` に置き、プロセス終了で消えます。端末証明は `POST /v1/device/tokens` に `platform: "local"` と `attestation: "local-development"` を送る開発用検証器だけを使い、App Attest・Play Integrity は呼び出しません。`DEVICE_TOKEN_SECRET` を設定しなければ開発専用の固定鍵で署名します。この開発用検証器は Lambda では有効になりません。
 
+ローカルで Qwen 通話を確認する場合に限り、`LOCAL_VALIDATION_CALL_SUBJECT` に検証用 UUID v4 を設定すると、認証済みの同一 ID だけに `/v1/validation/call-access` が許可を返します。アプリ側の `LOCAL_VALIDATION_DEVICE_ID` と中継の `VALIDATION_SUBJECT` を一致させ、API と中継には同一のランダムな `DEVICE_TOKEN_SECRET` を設定してください。これはローカル開発用の端末証明であり、実機の真正性や購入状態の検証ではありません。共有端末では他のローカル利用者を信頼できる場合にのみ使い、検証後はプロセスを終了してください。商用環境ではこの設定を受け付けません。
+
+さらに `LOCAL_VALIDATION_ALL_FEATURES=true` を設定すると、同一の検証用 ID に限り、有料向けのチャット設定と職業別場面をローカルで許可します。端末 ID が未設定の場合や商用環境では起動できません。実購入やプラン切替の代替ではありません。
+
+ローカルで振り返りを検証する場合は、別途 `LOCAL_VALIDATION_FEEDBACK_SUBJECT` に検証用 UUID v4 を設定します。通話振り返りはさらに `LOCAL_VALIDATION_CALL_SUBJECT` と同一の認証済み端末にのみ許可します。生成はチャットと通話を合わせて最大10回／日で、AI 利用料金が発生します。上限はローカルプロセスの再起動でリセットされます。商用環境ではこの設定を受け付けません。
+
 ## Qwen Realtime 接続 PoC
 
-`services\api\scripts\qwen-poc.ts` は、検証専用の Qwen workspace に合成音声を1ターン送る独立した CLI です。既存の通話 API・Flutter に接続せず、サーバーは公開しません。既定では返答音声・字幕・本文は検査せず破棄し、再生・保存・表示しません。**安全性検査付き通話、音声中継、日次利用枠の実装ではなく、本番利用できません。**
+`services\api\scripts\qwen-poc.ts` は、検証専用の Qwen workspace に合成音声を1ターン送る独立した CLI です。既存の通話 API・Flutter に接続せず、サーバーは公開しません。Qwen の入力文字起こしを OpenAI Moderation で検査し、合格時だけ応答生成を要求します。応答テキストも OpenAI Moderation で検査しますが、音声は検査結果にかかわらず破棄し、再生・保存・表示しません。**安全性検査付き通話、音声中継、日次利用枠の実装ではなく、本番利用できません。**
 
 実行すると外部 API の料金が発生する場合があります。検証環境・リージョン・保持条件・権限を確認し、承認された合成音声だけを使用してください。実ユーザーの音声や会話を送らないでください。`QWEN_POC_PCM_PATH` は WAV ではなくヘッダーなしの mono、16kHz、signed 16-bit little-endian PCM、10秒以内の検証ファイルです。声は [Qwen 公式一覧](https://www.alibabacloud.com/help/en/model-studio/omni-voice-list)から対象モデルで使えるものを指定します。
 
@@ -53,41 +59,26 @@ $env:QWEN_POC_WORKSPACE = '<検証用 workspace ID>'
 $env:QWEN_POC_REGION = 'ap-southeast-1'
 $env:QWEN_POC_VOICE = 'Tina'
 $env:QWEN_POC_PCM_PATH = '<合成音声の PCM ファイル>'
+$env:QWEN_POC_LANGUAGE = 'en'
 $env:QWEN_POC_CONFIRM_SYNTHETIC = 'yes'
 $env:QWEN_POC_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host '検証用 API キー' -AsSecureString)).Password
+$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'OpenAI 検証用 API キー' -AsSecureString)).Password
 npx tsx services\api\scripts\qwen-poc.ts
 Remove-Item Env:\QWEN_POC_API_KEY
+Remove-Item Env:\OPENAI_API_KEY
 ```
 
-キーはサーバー側の環境変数に限定し、リポジトリ・Flutter・コマンド履歴に記載しません。検証終了後は環境変数を消去します。結果には音声入力長・応答音声のバイト数・時間・usage と、オプション検査時は照合・モデレーション結果を表示します。`firstAudioAfterCommitMs` は入力 commit から**未承認音声の初回到着**まで、`responseCompletedAfterCommitMs` は応答完了までの時間です。どちらも安全性承認後の再生開始までの遅延ではありません。料金や合格値として扱わず、ストア・請求・中継・検査費用を含む別途の実測が必要です。通信失敗時は自動再送しません。
-
-追加の検証として、明示的に `QWEN_POC_CONFIRM_TRANSCRIPTION=yes`、`QWEN_POC_LANGUAGE`（下記の4言語）、`OPENAI_API_KEY`、AWS 認証を設定した場合のみ、Qwen の応答音声を Amazon Transcribe 東京リージョンに、Qwen 字幕とその文字起こしを OpenAI のテキストモデレーション API に送ります。入力は承認済みの合成音声だけに限定し、各事業者の処理場所・保持条件・費用を事前に確認してください。結果の `transcriptMatch` は Unicode NFC 正規化後の厳密一致、`moderationBlocked` はモデレーション結果です。いずれも音声安全性・字幕対応の証明ではなく、検査結果にかかわらず音声は破棄し、アプリに送信しません。実ユーザーのデータには使用しないでください。
-
-2026-12-13 の合成音声による各1ターンの参考結果は、英語が厳密一致・検査約3.9秒、日本語が厳密不一致・検査約7.0秒でした。検査時間は Qwen の応答完了後からの時間であり、実機再生開始までの遅延ではありません。不一致の原因は未確認です。少数の単発結果から安全性・P95・採算を判定せず、不一致や検査失敗時に音声を解放しない設計と検証が必要です。
-
-## Qwen 出力文字起こしの単独 PoC
-
-`services\api\scripts\qwen-transcription-poc.ts` は、合成された検証音声を Amazon Transcribe の東京リージョンに送信する独立した CLI です。Qwen やアプリには接続せず、文字起こし本文・音声は表示、保存、再生しません。Amazon Transcribe は品質向上のためコンテンツを一時保存する場合があります。検証環境・権限・保持条件と費用を確認し、実ユーザーの音声や会話を送らないでください。音声は24kHz・16bit・mono の raw PCM、30秒以内です。
-
-```powershell
-$env:QWEN_TRANSCRIPTION_POC_CONFIRM_SYNTHETIC = 'yes'
-$env:QWEN_TRANSCRIPTION_POC_PCM_PATH = '<合成音声の PCM ファイル>'
-$env:QWEN_TRANSCRIPTION_POC_LANGUAGE = 'ja-JP'
-$env:AWS_PROFILE = 'halolang-validation'
-npx tsx services\api\scripts\qwen-transcription-poc.ts
-```
-
-使用できる言語は `ja-JP`、`en-US`、`zh-CN`、`ko-KR` です。出力は音声の長さ、処理時間、文字数だけです。これは字幕との照合、安全性検査、音声再生の承認ではなく、精度・遅延・原価の合格も意味しません。
+キーはサーバー側の環境変数に限定し、リポジトリ・Flutter・コマンド履歴に記載しません。検証終了後は環境変数を消去します。`QWEN_POC_LANGUAGE` は `ja` / `en` / `zh-Hans` / `ko` のいずれかです。結果には入力文字起こし時間、入力Moderation時間、発話確定から安全性検査後の初回応答音声までの時間、出力Moderation時間、音声バイト数と usage を表示します。文字起こし・会話本文・音声は表示・保存しません。実行結果は単発値であり、性能・安全性・採算の合格証明ではありません。4言語の十分な標本で遅延分布を計測し、ストア・請求・中継・検査費用を含めて別途評価してください。通信失敗時は自動再送しません。
 
 ## Qwen 検証通話中継（検証ユーザー限定・PC 上）
 
 `services\api\scripts\qwen-validation-relay.ts` は、検証スタックの検証端末（`ValidationUnlimitedChatSubject` に設定した匿名端末 ID）だけが、debug アプリから Qwen と通話できるようにする中継です。`127.0.0.1` の HTTPS/WSS（`/v1/validation/qwen-call`）で待ち受け、実機とは USB の `adb reverse` で接続します。**商用の通話基盤（ECS/TLS・利用枠・課金連携）の代わりではなく、本番利用・公開には使えません。**
 
 - 端末は匿名端末アクセストークン（後述の `POST /v1/device/tokens` で取得）を `call.start` で送ります。中継は検証スタック（`halolang-validation-api`）の `DeviceTokenSecretArn` の鍵で署名・発行者・対象・期限を検証し、検証ユーザー以外を `CALL_NOT_AUTHORIZED` で拒否します。同時通話は1件までです。
-- AI 応答は応答単位でいったん保持します。最初の音声が届いた時点から Amazon Transcribe（東京）へ音声を流して文字起こしを並行して進め、応答完了後に Qwen 字幕と文字起こしの両方を OpenAI のモデレーションで検査します（字幕の検査は文字起こしの完了待ちと並行し、両者が一致した場合は文字起こしの再検査を省きます）。合格した応答の音声だけを、応答順に端末へ送ります。字幕は正規化後に文字起こしと一致した場合だけ付けます。日本語などは表記ゆれで一致せず字幕が出ないことがあります。検査失敗・タイムアウトでは音声を送らず、3回連続で失敗すると通話を止めます。
-- 応答ごとの所要時間（`qwen_validation_response_timing`。発話終了から初回音声・解放まで、生成時間、応答完了後の検査時間とその内訳）を、数値だけで `%LOCALAPPDATA%\HaloLang\local-api\qwen-validation-relay.log` に追記します。
-- ユーザー発話の内容検査は未実装です。字幕は仕様どおり AI の読み上げ応答だけに表示し、ユーザーの発話は表示しません。商用の「音声・字幕対応確認」の受け入れ基準は満たしていません。
-- 上限は通話10分、無音90秒、応答60件です。音声・会話本文は保存・ログ出力しません。
+- Qwen のサーバー VAD で話し終わりを検出します。自動応答生成は無効化し、設定が確認できない場合は接続を拒否します。Qwen の入力文字起こしを OpenAI Moderation で検査し、合格するまで `response.create` を送りません。ミュートは送信停止と未確定音声の破棄だけを行います。
+- AI 応答音声全体を一時保持し、Qwen の応答テキストを OpenAI Moderation で検査します。合格した応答だけを一つの `call.response` として端末へ送るため、未承認音声を先行再生しません。入力・出力どちらの検査失敗・タイムアウトでも通話を停止し、未承認音声を解放しません。
+- `qwen_validation_input_timing` と `qwen_validation_response_timing` に、文字起こし、入力/出力Moderation、発話確定から初回音声・解放までの時間など数値だけを記録し、`%LOCALAPPDATA%\HaloLang\local-api\qwen-validation-relay.log` に追記します。会話本文・音声・token は保存・ログ出力しません。
+- 上限は通話10分、無操作90秒、応答60件です。実機検証は承認されたテスト音声に限定し、外部処理条件と費用を確認してください。これは性能・安全性・法務の商用合格を意味しません。
 
 起動（`setup-local-https.ps1` 実施済み、AWS プロファイル `halolang-validation`、Secrets Manager の `halolang-call-debugkey` に Qwen キーが必要）：
 
@@ -95,7 +86,7 @@ npx tsx services\api\scripts\qwen-transcription-poc.ts
 .\services\api\scripts\start-qwen-validation-relay.ps1 -Workspace <Qwen workspace ID> -DeviceSerial <adb のシリアル>
 ```
 
-スクリプトの実行は、実音声を Qwen・Transcribe・OpenAI へ送る検証を行うことの明示確認を兼ねます。秘密情報はこのプロセスの環境変数にだけ置き、終了時に削除します。アプリ側のビルド設定は `apps\mobile\README.md` の「Qwen 検証通話」を参照してください。
+スクリプトの実行は、検証端末の音声を Qwen へ送り、文字起こしと応答テキストを OpenAI Moderation で検査することの明示確認を兼ねます。秘密情報はこのプロセスの環境変数にだけ置き、終了時に削除します。アプリは debug ビルドで `ENABLE_QWEN_VALIDATION_CALLS=true` と `QWEN_VALIDATION_WS_URL=wss://localhost:8444/v1/validation/qwen-call` を指定し、`API_BASE_URL` は検証用トークンを発行する検証 API に設定します。TLS CA の設定・起動手順は `apps\mobile\README.md` を参照してください。
 
 ## 匿名端末認証
 
@@ -132,13 +123,15 @@ HaloLang はアカウントを持たず、アプリが生成した端末 ID（UU
 
 アプリの既存 WebRTC クライアントと[旧テキスト通話 API 契約](../../docs/architecture/013_call-session-api-contract.md)は検証用です。初版で予定する Premium 通話は AWS 中継経由の Qwen Realtime ですが、商用中継・利用枠・再生前安全性検査は未実装です（検証端末限定の PC 中継は上記を参照）。AWS 検証環境では `CalibratedCallCost=disabled`、`ENABLE_COMMERCIAL_CALLS=false`、`salesOpen: false` を維持し、実際の設定も確認してください。旧中継の商用化や、API キーをアプリへ設定することで代替しないでください。
 
-サーバー側の会話履歴 API（`/v1/chat/history*`）、アカウント削除 API（`/v1/account/*`）、問い合わせ API（`/v1/contact`）、一時セッション API（`/v1/sessions/*`）は撤去済みです。以下はいずれも匿名端末アクセストークンが必要です。
+サーバー側の会話履歴 API（`/v1/chat/history*`）、アカウント削除 API（`/v1/account/*`）、問い合わせ API（`/v1/contact`）、一時セッション API（`/v1/sessions/*`）は撤去済みです。後継の公開問い合わせ API（`POST /v1/public/contact`）は、受付の固定拒否（`api-runtime.ts`、SAM ルール `ContactApiReleaseBlocked`）で無効です。問い合わせ管理API（`contact-admin-lambda.ts`）も、コード上の定数で常に503を返します。以下のストア通知以外は匿名端末アクセストークンが必要です。
 
 | API | 動作 |
 |---|---|
 | `POST /v1/ai-reports` | 生成が完了した同じ端末の AI 応答を `requestId` と `reason`（`harmful` / `sexual` / `hate` / `other`）のみで通報。応答が生成されてから7日以内。同じ応答への再送は重複登録しない |
-| `GET /v1/billing/catalog?store=apple`（または `google`） | 検証待ちの間は `salesOpen: false` と復元用の `accountBinding` のみを返し、商品 ID は返さない |
+| `GET /v1/billing/catalog?store=apple`（または `google`） | `FeatureSwitchTable` の `sales` が `on` の場合のみ商品 ID を返す。未設定・停止・読み取り失敗時は販売停止として返す |
 | `POST /v1/billing/purchases` / `GET /v1/billing/entitlement` | 購入時の `store` と `reference` をストア API で検証して登録し、利用権照会時もストアの状態を再確認する |
+| `POST /v1/billing/notifications/apple` | Apple 署名済み `signedPayload` を検証し、登録済み購入を再照会して状態を反映する。端末認証なし |
+| `POST /v1/billing/notifications/google` | Google Pub/Sub push の OIDC Bearer token と RTDN ペイロードを検証し、登録済み購入を再照会して状態を反映する。端末認証なし |
 | `GET` / `POST` / `DELETE /v1/feedback/{conversationId}` | 同じ端末の会話の振り返りを取得・生成・削除する。Standard 以上のみ生成可能。既存結果の取得・削除は失効後も可能（ステージ 2 で撤去予定） |
 | `GET /v1/feedback/daily` / `POST /v1/feedback/daily/chat`・`/call` / `DELETE /v1/feedback/daily/{日付}/{chat\|call}` | 日次の振り返り（ステージ 2 で撤去予定） |
 | `GET /v1/occupations/{occupation}/scenes` | 全プラン。職業別シナリオの場面カタログ（場面 ID・表示文言・語彙の表示用項目）を返す。プロンプト用の項目は返さない。`none`・未知の職業は `404` |
@@ -196,11 +189,53 @@ sam deploy --guided --template-file services\api\template.yaml
 
 ### 課金・振り返りの公開設定
 
-- **課金**：SAM の `StoreBillingSecretArn` に Secrets Manager の JSON を指定し、アプリに `--dart-define=ENABLE_STORE_BILLING=true` を渡します。JSON には固定の `bindingSecret`（32バイト以上）と、提供するストアの `apple` または `google` を設定します。各ストアには `appId`、`privateKey`、`products`（`standard`、`premium`）が必要です。Apple はさらに `issuer` と `keyId`、Google は `clientEmail` が必要です。`sandbox`（Apple）と `allowTestPurchases`（Google）は検証環境だけで有効にします。`bindingSecret` を変更すると既存の購入を照合できなくなります。
-- **チャットの利用権**：サーバーはストア検証結果からビジネスモード・女性の声・無料対象外の学習言語を認可します。有料プランには無料の月間採算保護を適用しません。購入・復元は実装済みですが、プラン変更とストアからの更新通知は未実装です。返金・期限切れは次回のストア照会時に反映します。公開前に対象 OS の購入・保留・復元・失効を両ストアのテスト環境で確認してください。
+- **課金**：SAM の `StoreBillingSecretArn` に Secrets Manager の JSON を指定し、アプリに `--dart-define=ENABLE_STORE_BILLING=true` を渡します。JSON には固定の `bindingSecret`（32バイト以上）と、提供するストアの `apple` または `google` を設定します。各ストアには `appId`、`privateKey`、`products`（`standard`、`premium`）が必要です。Apple はさらに `issuer`、`keyId`、Base64 DER 形式の `rootCertificates` 配列が必要で、Production では数値の `appAppleId` も必要です。Google の通知を有効にする場合は `notificationAudience`（HTTPS の通知 URL）と `notificationServiceAccountEmail`（Pub/Sub push 用 OIDC サービスアカウント）を設定します。`sandbox`（Apple）と `allowTestPurchases`（Google）は検証環境だけで有効にします。`bindingSecret` を変更すると既存の購入照合キーが変わるため、変更してはいけません。
+- **ストア通知**：Apple App Store Server Notifications V2 は `POST /v1/billing/notifications/apple` に、Google RTDN は認証付き Pub/Sub push として `POST /v1/billing/notifications/google` に送ります。Apple の署名チェーンまたは Google の OIDC JWT を検証した後、購入参照を KMS で暗号化して SQS に保存できた場合のみ `204` を返します。ワーカーは購入をストア API で再検証して状態を反映し、通知 ID を90日間保存して重複を抑止します。同じ通知の処理は180秒のリースで排他し、購入未登録・インデックス未反映・ストア障害等は失敗として再試行します。SQS の可視性タイムアウトは360秒、最大受信8回でデッドレターへ移動し、各キューの最大保持は14日です（標準キューの DLQ では元の投入時刻から計算されます）。期限内に原因を解消し、許可された管理者が SQS のメッセージ移動で元キューに戻して再処理します。通知や DLQ 本文・購入参照をログや問い合わせに添付しないでください。`notificationAudience` は API Gateway の実 URL と完全一致させます。AWS 上の実キュー・DLQ 再投入、ストアからの再送・権利反映は未受入です。
+- **購入の定期照合**：毎日日本時間 0 時に匿名端末の購入記録を分割走査し、各端末の購入をストアへ再照会します。通知とは別のキューで処理し、端末 ID と走査位置は購入参照とは別の KMS 暗号化コンテキストを使って保護します。各ページの全端末を照合してから次のページに進み、最終ページまで処理した時だけ完了を記録します。失敗時・重複配信時は同じ処理を再試行するため、重複照合が発生する場合があります。失敗を繰り返したメッセージは専用 DLQ に移動し、原因修正後に元の照合キューへ戻します。完了が CloudWatch の日次評価期間で確認できない場合はアラームになります。新規作成直後や実行時間による評価境界でもアラームになる場合があり、重なった各実行の個別完了を保証するものではありません。実データ量での処理時間・費用・ストア API の制限、完了アラーム、欠落や障害復旧は公開前に検証してください。スタック変更で条件が外れた場合も、4つの SQS キューと KMS キーは保持されます。不要になったリソースは保管データを確認してから別途管理します。
+- **通知失敗の監視**：課金設定時、受信・処理失敗、通知キューの15分超の遅延、DLQ、日次照合キューの遅延、ワーカーやスケジューラーの Lambda エラー、過去2日間の定期起動欠落を CloudWatch で監視し、SNS トピックに送ります。ログはストア種別・処理段階またはワーカーの失敗だけで、通知本文・購入参照・端末 ID は記録しません。**SNS 購読先の登録と受信確認、自動停止、ストア側の再送／DLQ は未整備です。** 不正な外部要求も検証失敗に含まれるため、この件数のみで販売を自動停止しません。API Gateway に到達しない障害は別途監視が必要で、失敗メトリクスにデータがないことは正常の証明ではありません。
+- **チャットの利用権**：サーバーはストア検証結果からビジネスモード・女性の声・無料対象外の学習言語を認可します。有料プランには無料の月間採算保護を適用しません。購入登録は検証済み権利を保存し、Google はサーバー acknowledge が成功した後に `204` を返します。アプリはその応答後に Apple の `completePurchase` を実行します。Android の `completePurchase` は acknowledge を再実行するため、サーバー完了後は呼びません。公開前に対象 OS の購入・保留・復元・失効・返金・プラン変更を両ストアのテスト環境で確認してください。
+- **購入記録の競合**：端末・ストアごとに `SUBSCRIPTION#HEAD#<store>` を設け、現在の購入参照の HMAC と更新バージョンを購入記録と同じ条件付きトランザクションで更新します。権利照会と通知処理は管理レコードがあれば現在購入だけを対象にし、置換済みの古い通知を権利へ反映しません。現在の購入記録と管理レコードの削除期限は同じトランザクションで更新します。管理レコードがない既存データは従来どおり照会し、購入登録時に作成します。複数の既存購入が競合するなど安全に判断できない場合は失敗扱いです。購入参照の棚卸し・移行は管理レコードを除外します。実データでの整合性・DynamoDB 条件と TTL・通知再処理・追加費用は未検証です。プラン変更の操作・予定表示と両ストア受入は未完了のため、有料プラン間の変更を有効にしないでください。
 - **テキストの振り返り**：課金設定に加え、SAM の `FeedbackDailyLimit` に正の値を設定し、アプリに `--dart-define=ENABLE_CHAT_FEEDBACK=true` を渡します。サーバーの既定値は `0`（無効）です。アプリで同意を得て本人の保存済み発言から生成し、5軸のスコアと定型ヒント ID だけを会話と同じ項目に保存します。通話の振り返りは対象外です。
-- **新規販売**：課金設定があっても `/v1/billing/catalog` は `salesOpen: false` と本人の復元用 `accountBinding` だけを返し、商品 ID は返しません。配布アプリは購入を開始せず、復元・取引の検証・既存の権利照会は継続します。旧アプリは新契約で復元できないため更新が必要です。ストア側でも商品を一般販売にしないでください。初版には Premium 通話を含める計画ですが、通話機能が使えない状態では販売しません。
+- **新規販売**：課金設定があっても `FeatureSwitchTable` の `pk=FEATURE_SWITCH` / `sk=sales` が `state: on` でなければ `/v1/billing/catalog` は販売停止として商品 ID を返しません。項目未設定・読み取り失敗・不正値は停止扱いで、購入登録も fail closed です。新規購入の登録時は同じトランザクション内でスイッチを再確認します。既存購入の復元・権利照会は継続します。管理 API は実装されていますが AWS 上の認証・監査・運用の受入と管理画面は未完了です。テーブルを直接 `on` に変更せず、ストア側でも商品を一般販売にしないでください。初版には Premium 通話を含める計画ですが、通話機能が使えない状態では販売しません。
+- **購入参照の暗号化費用**：専用のローテーション有効 KMS キーは、原価予算の AWS 基盤固定費 10,000円/月に含めます。KMS の公開料金はキー1個につき月1 USD、API は月20,000件の無料枠を超えると1万件あたり0.03 USD（初回2回のキー自動ローテーションで各月1 USDの追加となる場合あり）です。これは概算であり、東京リージョンの現行料金と実際の Encrypt/Decrypt 件数を販売前に AWS Pricing Calculator で確認してください。
 - **商用通話**：初版の通話方式は AWS 中継経由の Qwen Realtime です。商用中継・利用枠、認証済み結合検証、音声安全性検査、原価係数の校正、両 OS の実機受入、事業者の保持条件、法務・セキュリティ・ストア審査は未完了です。これらを検証するまで `ENABLE_COMMERCIAL_CALLS` と販売を有効化せず、配布版の通話メニュー・ルートは無効のままにします。
+
+#### 購入検索キーの棚卸し・移行（未実環境検証）
+
+`services\api\scripts\migrate-purchase-lookups.ts` は匿名端末の購入項目を全ページ走査します。既定の `inventory` は読み取りのみで、平文参照または検索キーがない暗号文の件数を数えます。`scanned` はテーブル全体の走査数ではなく、条件に一致した購入項目数です。棚卸しは暗号文を復号せず、既存検索キーの正当性や GSI への反映を保証しません。旧 Cognito の項目は対象外です。
+
+実行前に対象アカウント・リージョン・テーブル・KMS キー・固定の課金設定と権限を確認し、バックアップと復旧手順を準備してください。Scan と KMS 呼び出しには料金が発生します。実環境への適用は変更内容の事前承認後に限ります。販売停止を維持し、書き込みの同時発生を防いでください。`STORE_BILLING_SECRET` は対象環境の既存値を安全な方法で実行プロセスに設定し、コマンド履歴・ログ・ファイルに値を残しません。購入参照や端末 ID は表示しません。
+
+```powershell
+$env:AWS_PROFILE = '<承認されたプロファイル>'
+$env:AWS_REGION = 'ap-northeast-1'
+$env:DYNAMODB_TABLE = '<対象テーブル名>'
+$env:PURCHASE_DATA_KMS_KEY_ARN = '<対象の KMS キー ARN>'
+Remove-Item Env:\PURCHASE_MIGRATION_MODE -ErrorAction SilentlyContinue
+npx tsx services\api\scripts\migrate-purchase-lookups.ts
+```
+
+適用時のみ `PURCHASE_MIGRATION_MODE=apply` と `PURCHASE_MIGRATION_CONFIRM_TABLE` に対象テーブル名を明示して再実行します。実行権限は対象テーブルの Scan／UpdateItem と対象キーの Encrypt／Decrypt に限定してください。更新は項目ごとの条件付き処理で、競合や不正データがあれば停止します。すでに更新した項目は自動で戻りません。原因を調査した後に同じ条件で再実行でき、完了後は棚卸しを再実行して未移行がゼロであることと、GSI の反映・通知再処理を別途確認します。実行後は `STORE_BILLING_SECRET` と移行用環境変数を削除してください。
+
+#### 販売スイッチ管理 API（未デプロイ・検証専用）
+
+`EnableSalesAdmin=false` が既定です。`true` にすると専用 API・Lambda・管理者用 Cognito User Pool が作られ、追加の AWS 費用が発生します。デプロイは事前承認と費用・IAM 差分の確認を要します。管理 API は ID トークンの署名、発行者、クライアント、期限、`sales-admin` グループを検証します。`GET /v1/admin/sales` は状態と `revision`、`GET /v1/admin/sales/audit` は直近50件の監査を返します。`POST /v1/admin/sales` は直前に取得した状態と `revision` を `expectedState`・`expectedRevision` に指定します。理由は `incident` / `maintenance` / `recovery` / `release` のみです。変更と監査は同一トランザクションで、競合した変更は `409` として拒否します。自動停止を含む他の書き込み元も必ず新しい `revision` を発行しなければ、この競合保護は成立しません。自動停止側の実装・結合検証は未完了です。
+
+管理者は自己登録できず、TOTP が必須です。ただし Cognito は初回サインイン時に MFA 登録前のトークンを発行する場合があります。**管理者を作成しただけでは `sales-admin` グループに追加しないでください。** TOTP 登録後にサインアウトし、TOTP による再ログインを確認してから、承認された管理者だけをグループへ追加します。初期登録・MFA 不備・グループ未所属・不正トークンの拒否を AWS 検証環境で確認し、権限変更を監査するまで利用しないでください。トークンをコマンド履歴やログに記録しないでください。
+
+管理画面は管理者 PC 上で起動します。Cognito の SRP と TOTP を使い、資格情報はブラウザーのメモリ内だけに保持します。TOTP 初期登録後は再ログインが必要です。ローカル接続は `localhost` の HTTPS に限定します。OS とブラウザーが信頼する、その PC 専用の `localhost` 証明書（PFX）を用意し、証明書検証を無効化せずに使用します。既存のローカル開発用証明書を使う場合は CA の管理と信頼範囲を確認し、`setup-local-https.ps1` による既存ファイルの上書きに注意してください。共有 PC では他の利用者に画面や証明書の秘密鍵を見せないでください。
+
+```powershell
+$env:SALES_ADMIN_API_URL = '<承認された管理 API の https URL（末尾 /api）>'
+$env:SALES_ADMIN_USER_POOL_ID = '<管理者用 User Pool ID>'
+$env:SALES_ADMIN_CLIENT_ID = '<管理者用クライアント ID>'
+$env:TLS_PFX_PATH = '<localhost 用 PFX の絶対パス>'
+$env:TLS_PFX_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'PFX パスワード' -AsSecureString)).Password
+npx tsx services\api\scripts\sales-admin-local.ts
+Remove-Item Env:\TLS_PFX_PASSWORD
+```
+
+表示された URL を管理者のブラウザーで開きます。操作後はログアウトしてプロセスを終了します。画面の販売開始ボタンは商用公開の承認やストア受入を代行しません。管理画面と AWS の Cognito・TOTP・監査の結合検証は未実施です。
 
 ### 直接 WebRTC のプロバイダー検証（公開 API ではありません）
 

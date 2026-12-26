@@ -165,16 +165,6 @@ class SettingScreen extends StatelessWidget {
                       ),
                       const Divider(indent: 16, endIndent: 16),
                       _SettingTile(
-                        icon: Icons.cake_outlined,
-                        label: context.l10n.mockBirthDate,
-                        value: profile.birthDate == null
-                            ? context.l10n.settingNotSet
-                            : MaterialLocalizations.of(
-                                context,
-                              ).formatMediumDate(profile.birthDate!),
-                      ),
-                      const Divider(indent: 16, endIndent: 16),
-                      _SettingTile(
                         icon: Icons.forum_outlined,
                         label: context.l10n.mockMode,
                         value: profile.conversationMode.label(context.l10n),

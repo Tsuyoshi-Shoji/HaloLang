@@ -5,6 +5,7 @@ import 'package:halolang/core/errors/result.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
 import 'package:halolang/core/presentation/widgets/app_scaffold.dart';
 import 'package:halolang/features/feedback/domain/conversation_feedback.dart';
+import 'package:halolang/features/feedback/presentation/widgets/feedback_details.dart';
 import 'package:halolang/features/setting/application/fetch_entitlement_use_case.dart';
 import 'package:halolang/l10n/app_localizations.dart';
 import 'package:intl/intl.dart' as intl;
@@ -465,26 +466,8 @@ class _DailyFeedbackSection extends StatelessWidget {
           ),
           if (feedback == null)
             Text(l10n.calendarNoFeedback)
-          else ...[
-            for (final axis in FeedbackAxis.values)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text(l10n.mockFeedbackAxis(axis.name)),
-                trailing: Text(switch (feedback.scores[axis]) {
-                  final score? => l10n.mockScore(score),
-                  null => l10n.feedbackUnscored,
-                }),
-              ),
-            if (feedback.hints.isNotEmpty) ...[
-              SectionTitle(l10n.mockHints),
-              for (final hint in feedback.hints)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(l10n.feedbackPracticeHint(hint.name)),
-                ),
-            ],
-          ],
+          else
+            FeedbackDetails(feedback: feedback),
         ],
       ),
     );

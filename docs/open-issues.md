@@ -26,7 +26,7 @@
 
 ## 2. プラン・利用権・課金
 
-- [ ] Standard ¥1,480 / 月、Premium ¥2,680 / 月、月額のみ、Premium 3日間無料体験（Standard機能を含む）のストア商品設定・自動更新・適用資格をSandboxで検証する。試用資格・購入権利をiOS / Android間で共有しない。［[課金設計](./strategy/monetization-design.md)、[サブスクリプション](./feature/090_setting/092_screen-spec-subscription-setting.md)］
+- [ ] Standard ¥1,480 / 月、Premium ¥2,680 / 月、月額のみ、Premium 3日間無料体験（Standard機能を含む）のストア商品設定・自動更新・適用資格を[P0-08](./plans/release-readiness.md)に従って検証する。試用資格・購入権利をiOS / Android間で共有しない。［[課金設計](./strategy/monetization-design.md)、[サブスクリプション](./feature/090_setting/092_screen-spec-subscription-setting.md)］
 - [ ] Freeのチャット回数に固定の利用者向け上限を設けず、原価・濫用対策をサーバー側で検証する。Freeの1日20往復は内部見積もりであり保証上限ではない。Premium通話は月間900分、毎月1日00:00 JST更新・繰越なしの強制と案内を検証する。［[課金設計](./strategy/monetization-design.md)］
 - [ ] プラン変更・期限切れ後も既存の学習設定・履歴を保持する決定について、権利対象外の利用制御と案内をサーバー・画面で検証する。［[プロフィール設定](./feature/090_setting/091_screen-spec-setting-changes.md)、[共通モデル](./architecture/005_shared-models-design.md)］
 - [ ] 利用権 API の公開項目、取得失敗・再取得、ストア商品との対応を設計する。利用権の正と購入検証はサーバー側という方針を維持する。［[共通モデル](./architecture/005_shared-models-design.md)、[課金設計](./strategy/monetization-design.md)］
@@ -51,10 +51,10 @@
 
 - [ ] チャットの画像・添付送信のない画面イメージを更新し、その他メニュー・絵文字入力・再試行の画面動作を検証する。［[チャット](./feature/060_chat/060_sceeen-spec-chat.md)］
 - [ ] 通話相手一覧の読み込み・空・失敗時の表示、ランダム通話の候補条件と権利対象外の場合の案内を実装・検証する。［[通話相手一覧](./feature/070_call-list/070_sceeen-spec-call-list.md)］
-- [ ] AWS中継経由のQwen Realtime通話を実装する。Premium権利・月間900分の認可と精算、通常通話・職業別シナリオ通話、切断時回収を設計・検証する。利用者音声の生成前とAI音声の再生前に安全性検査を行い、失敗・タイムアウト・対応範囲の不一致はfail closedとする。受入・法務・セキュリティ・ストア審査が完了するまで初版を公開しない。［[015 システム構成](./architecture/015_system-architecture.md)、[AI 安全性](./security/ai-safety-design.md)、[通話中](./feature/080_calling/080_sceeen-spec-calling.md)］
+- [ ] AWS中継経由のQwen Realtime通話を実装する。Premium権利・月間900分の認可と精算、通常通話・職業別シナリオ通話、切断時回収を設計・検証する。利用者音声の生成前とAI音声の再生前に安全性検査を行い、失敗・タイムアウト・対応範囲の不一致はfail closedとする。受入・法務・セキュリティ・ストア審査が完了するまで初版を公開しない。［[015 システム構成](./architecture/015_system-architecture.md)、[AI 安全性](./security/ai-safety-design.md)、[通話中](./specifications/screen-spec/080_calling/080_sceeen-spec-calling.md)］
 - [ ] 会話フィードバックの5軸・材料不足・生成 API・初回説明・保存／削除は設計済み。提供プラン・上限・再生成時の精算、4言語の品質・公平性・安全性を公開前に検証する。［[会話フィードバック設計](./architecture/011_conversation-feedback-design.md)、[結果画面](./feature/100_feedback/100_screen-spec-feedback.md)］
-- [ ] チャットは表示前モデレーションを維持する。通話はOpenAI標準保護とSideband非同期監視を使い、検知前に内容が生成・再生される残余リスク、検知時の発話停止・通話終了、監視喪失時の強制終了を4言語で検証・開示する。［[AI 安全性・通報設計](./security/ai-safety-design.md)］
-- [ ] 初版に含めるPremium職業別シナリオ通話のセッション設定・場面選択・認可・安全性・利用量契約を設計し、Qwen PoCと実装・受入を完了する。表現力トレーニング（段階3）は初版対象外。［[017 職業別学習 設計](./architecture/017_occupation-learning-design.md)、[通話中](./feature/080_calling/080_sceeen-spec-calling.md)］
+- [ ] チャットは表示前モデレーションを維持する。通話は手動ターン方式で、Qwen Realtime の入力文字起こしを OpenAI Moderation で検査し、合格後だけ応答を生成する。応答テキストも再生前に検査し、合格まで音声全体を保持する。検査失敗・タイムアウト時の fail-closed を4言語・実機で検証・開示する。［[AI 安全性・通報設計](./security/ai-safety-design.md)、[通話中](./specifications/screen-spec/080_calling/080_sceeen-spec-calling.md)］
+- [ ] 初版に含めるPremium職業別シナリオ通話のセッション設定・場面選択・認可・安全性・利用量契約を設計し、Qwen PoCと実装・受入を完了する。表現力トレーニング（段階3）は初版対象外。［[017 職業別学習 設計](./architecture/017_occupation-learning-design.md)、[通話中](./specifications/screen-spec/080_calling/080_sceeen-spec-calling.md)］
 - [ ] 職業別シナリオの場面・語彙（17職業×5場面×4語彙、4言語）はネイティブ確認・業界経験者レビューを行わない決定のため、誤訳・不自然な表現・業界慣行との相違が残るリスクがある。問い合わせ時の修正手順と、職業ブロックによるトークン増加の4言語での実測を公開前に行う。［[017 職業別学習 設計](./architecture/017_occupation-learning-design.md)］
 - [ ] 学習記録画面（SCR-110）とチャットの場面選択・場面カード・初回案内を実装し、画面イメージを作成する。職業の「該当なし」と未設定（選択しない）の表示文言を ARB で確定する。［[SCR-110](./feature/110_occupation-learning/110_screen-spec-occupation-learning.md)、[チャット](./feature/060_chat/060_sceeen-spec-chat.md)］
 

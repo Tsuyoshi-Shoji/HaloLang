@@ -1552,6 +1552,316 @@ class ConversationFeedbacksCompanion
   }
 }
 
+class $DailyFeedbacksTable extends DailyFeedbacks
+    with TableInfo<$DailyFeedbacksTable, DailyFeedbackRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DailyFeedbacksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _dateMeta = const VerificationMeta('date');
+  @override
+  late final GeneratedColumn<String> date = GeneratedColumn<String>(
+    'date',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _jsonMeta = const VerificationMeta('json');
+  @override
+  late final GeneratedColumn<String> json = GeneratedColumn<String>(
+    'json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [date, kind, json, createdAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'daily_feedbacks';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DailyFeedbackRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('date')) {
+      context.handle(
+        _dateMeta,
+        date.isAcceptableOrUnknown(data['date']!, _dateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dateMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('json')) {
+      context.handle(
+        _jsonMeta,
+        json.isAcceptableOrUnknown(data['json']!, _jsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_jsonMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {date, kind};
+  @override
+  DailyFeedbackRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DailyFeedbackRow(
+      date: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}date'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      json: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}json'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $DailyFeedbacksTable createAlias(String alias) {
+    return $DailyFeedbacksTable(attachedDatabase, alias);
+  }
+}
+
+class DailyFeedbackRow extends DataClass
+    implements Insertable<DailyFeedbackRow> {
+  final String date;
+  final String kind;
+  final String json;
+  final int createdAt;
+  const DailyFeedbackRow({
+    required this.date,
+    required this.kind,
+    required this.json,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['date'] = Variable<String>(date);
+    map['kind'] = Variable<String>(kind);
+    map['json'] = Variable<String>(json);
+    map['created_at'] = Variable<int>(createdAt);
+    return map;
+  }
+
+  DailyFeedbacksCompanion toCompanion(bool nullToAbsent) {
+    return DailyFeedbacksCompanion(
+      date: Value(date),
+      kind: Value(kind),
+      json: Value(json),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory DailyFeedbackRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DailyFeedbackRow(
+      date: serializer.fromJson<String>(json['date']),
+      kind: serializer.fromJson<String>(json['kind']),
+      json: serializer.fromJson<String>(json['json']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'date': serializer.toJson<String>(date),
+      'kind': serializer.toJson<String>(kind),
+      'json': serializer.toJson<String>(json),
+      'createdAt': serializer.toJson<int>(createdAt),
+    };
+  }
+
+  DailyFeedbackRow copyWith({
+    String? date,
+    String? kind,
+    String? json,
+    int? createdAt,
+  }) => DailyFeedbackRow(
+    date: date ?? this.date,
+    kind: kind ?? this.kind,
+    json: json ?? this.json,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  DailyFeedbackRow copyWithCompanion(DailyFeedbacksCompanion data) {
+    return DailyFeedbackRow(
+      date: data.date.present ? data.date.value : this.date,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      json: data.json.present ? data.json.value : this.json,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DailyFeedbackRow(')
+          ..write('date: $date, ')
+          ..write('kind: $kind, ')
+          ..write('json: $json, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(date, kind, json, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DailyFeedbackRow &&
+          other.date == this.date &&
+          other.kind == this.kind &&
+          other.json == this.json &&
+          other.createdAt == this.createdAt);
+}
+
+class DailyFeedbacksCompanion extends UpdateCompanion<DailyFeedbackRow> {
+  final Value<String> date;
+  final Value<String> kind;
+  final Value<String> json;
+  final Value<int> createdAt;
+  final Value<int> rowid;
+  const DailyFeedbacksCompanion({
+    this.date = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.json = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DailyFeedbacksCompanion.insert({
+    required String date,
+    required String kind,
+    required String json,
+    required int createdAt,
+    this.rowid = const Value.absent(),
+  }) : date = Value(date),
+       kind = Value(kind),
+       json = Value(json),
+       createdAt = Value(createdAt);
+  static Insertable<DailyFeedbackRow> custom({
+    Expression<String>? date,
+    Expression<String>? kind,
+    Expression<String>? json,
+    Expression<int>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (date != null) 'date': date,
+      if (kind != null) 'kind': kind,
+      if (json != null) 'json': json,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DailyFeedbacksCompanion copyWith({
+    Value<String>? date,
+    Value<String>? kind,
+    Value<String>? json,
+    Value<int>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return DailyFeedbacksCompanion(
+      date: date ?? this.date,
+      kind: kind ?? this.kind,
+      json: json ?? this.json,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (date.present) {
+      map['date'] = Variable<String>(date.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (json.present) {
+      map['json'] = Variable<String>(json.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DailyFeedbacksCompanion(')
+          ..write('date: $date, ')
+          ..write('kind: $kind, ')
+          ..write('json: $json, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$ConversationDatabase extends GeneratedDatabase {
   _$ConversationDatabase(QueryExecutor e) : super(e);
   $ConversationDatabaseManager get managers =>
@@ -1560,6 +1870,7 @@ abstract class _$ConversationDatabase extends GeneratedDatabase {
   late final $MessagesTable messages = $MessagesTable(this);
   late final $ConversationFeedbacksTable conversationFeedbacks =
       $ConversationFeedbacksTable(this);
+  late final $DailyFeedbacksTable dailyFeedbacks = $DailyFeedbacksTable(this);
   late final Index messagesConversationId = Index(
     'messages_conversation_id',
     'CREATE INDEX messages_conversation_id ON messages (conversation_id)',
@@ -1572,6 +1883,7 @@ abstract class _$ConversationDatabase extends GeneratedDatabase {
     conversations,
     messages,
     conversationFeedbacks,
+    dailyFeedbacks,
     messagesConversationId,
   ];
   @override
@@ -2840,6 +3152,197 @@ typedef $$ConversationFeedbacksTableProcessedTableManager =
       ConversationFeedbackRow,
       PrefetchHooks Function({bool conversationId})
     >;
+typedef $$DailyFeedbacksTableCreateCompanionBuilder =
+    DailyFeedbacksCompanion Function({
+      required String date,
+      required String kind,
+      required String json,
+      required int createdAt,
+      Value<int> rowid,
+    });
+typedef $$DailyFeedbacksTableUpdateCompanionBuilder =
+    DailyFeedbacksCompanion Function({
+      Value<String> date,
+      Value<String> kind,
+      Value<String> json,
+      Value<int> createdAt,
+      Value<int> rowid,
+    });
+
+class $$DailyFeedbacksTableFilterComposer
+    extends Composer<_$ConversationDatabase, $DailyFeedbacksTable> {
+  $$DailyFeedbacksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get date => $composableBuilder(
+    column: $table.date,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get json => $composableBuilder(
+    column: $table.json,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$DailyFeedbacksTableOrderingComposer
+    extends Composer<_$ConversationDatabase, $DailyFeedbacksTable> {
+  $$DailyFeedbacksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get date => $composableBuilder(
+    column: $table.date,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get json => $composableBuilder(
+    column: $table.json,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$DailyFeedbacksTableAnnotationComposer
+    extends Composer<_$ConversationDatabase, $DailyFeedbacksTable> {
+  $$DailyFeedbacksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get date =>
+      $composableBuilder(column: $table.date, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get json =>
+      $composableBuilder(column: $table.json, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$DailyFeedbacksTableTableManager
+    extends
+        RootTableManager<
+          _$ConversationDatabase,
+          $DailyFeedbacksTable,
+          DailyFeedbackRow,
+          $$DailyFeedbacksTableFilterComposer,
+          $$DailyFeedbacksTableOrderingComposer,
+          $$DailyFeedbacksTableAnnotationComposer,
+          $$DailyFeedbacksTableCreateCompanionBuilder,
+          $$DailyFeedbacksTableUpdateCompanionBuilder,
+          (
+            DailyFeedbackRow,
+            BaseReferences<
+              _$ConversationDatabase,
+              $DailyFeedbacksTable,
+              DailyFeedbackRow
+            >,
+          ),
+          DailyFeedbackRow,
+          PrefetchHooks Function()
+        > {
+  $$DailyFeedbacksTableTableManager(
+    _$ConversationDatabase db,
+    $DailyFeedbacksTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DailyFeedbacksTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DailyFeedbacksTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DailyFeedbacksTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> date = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> json = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DailyFeedbacksCompanion(
+                date: date,
+                kind: kind,
+                json: json,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String date,
+                required String kind,
+                required String json,
+                required int createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => DailyFeedbacksCompanion.insert(
+                date: date,
+                kind: kind,
+                json: json,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DailyFeedbacksTableProcessedTableManager =
+    ProcessedTableManager<
+      _$ConversationDatabase,
+      $DailyFeedbacksTable,
+      DailyFeedbackRow,
+      $$DailyFeedbacksTableFilterComposer,
+      $$DailyFeedbacksTableOrderingComposer,
+      $$DailyFeedbacksTableAnnotationComposer,
+      $$DailyFeedbacksTableCreateCompanionBuilder,
+      $$DailyFeedbacksTableUpdateCompanionBuilder,
+      (
+        DailyFeedbackRow,
+        BaseReferences<
+          _$ConversationDatabase,
+          $DailyFeedbacksTable,
+          DailyFeedbackRow
+        >,
+      ),
+      DailyFeedbackRow,
+      PrefetchHooks Function()
+    >;
 
 class $ConversationDatabaseManager {
   final _$ConversationDatabase _db;
@@ -2850,4 +3353,6 @@ class $ConversationDatabaseManager {
       $$MessagesTableTableManager(_db, _db.messages);
   $$ConversationFeedbacksTableTableManager get conversationFeedbacks =>
       $$ConversationFeedbacksTableTableManager(_db, _db.conversationFeedbacks);
+  $$DailyFeedbacksTableTableManager get dailyFeedbacks =>
+      $$DailyFeedbacksTableTableManager(_db, _db.dailyFeedbacks);
 }

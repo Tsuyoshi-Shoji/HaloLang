@@ -10,17 +10,24 @@ import 'package:halolang/app/router/app_router.dart';
 import 'package:halolang/core/errors/result.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
 import 'package:halolang/core/models/profile.dart';
+import 'package:halolang/core/storage/external_ai_consent.dart';
 import 'package:halolang/core/storage/secure_settings_store.dart';
 import 'package:halolang/features/calling/application/call_cubit.dart';
+import 'package:halolang/features/calling/application/call_history_deletion_coordinator.dart';
 import 'package:halolang/features/calling/application/call_state.dart';
 import 'package:halolang/features/calling/data/on_device_call_client.dart';
 import 'package:halolang/features/calling/domain/on_device_speech.dart';
 import 'package:halolang/features/calling/domain/call_consent_repository.dart';
+import 'package:halolang/features/calling/domain/call_history_repository.dart';
+import 'package:halolang/features/calling/domain/call_history_deletion_hold_store.dart';
 import 'package:halolang/features/calling/domain/realtime_call_audio.dart';
 import 'package:halolang/features/calling/domain/realtime_call_client.dart';
 import 'package:halolang/features/calling/domain/text_call_api.dart';
 import 'package:halolang/features/calling/presentation/pages/call_screen.dart';
+import 'package:halolang/features/chat/application/delete_chat_history_use_case.dart';
 import 'package:halolang/features/chat/domain/ai_chat_client.dart';
+import 'package:halolang/features/chat/domain/chat_conversation.dart';
+import 'package:halolang/features/chat/domain/chat_session_repository.dart';
 import 'package:halolang/features/feedback/domain/conversation_feedback.dart';
 import 'package:halolang/features/setting/application/load_profile_use_case.dart';
 import 'package:halolang/features/setting/application/call_preferences_use_case.dart';
@@ -34,6 +41,201 @@ import '../../../support/entitlement_test_support.dart';
 import '../../../support/startup_test_support.dart';
 
 void main() {
+  test('手動確定は録音停止後に行い、振り返り設定に関係なく履歴を保存する', () async {
+    final audio = _FakeRealtimeCallAudio();
+    final client = _ExplicitMockCallClient(audio);
+    final history = _RecordingCallHistory();
+    final consent = _FakeCallConsentRepository()..accepted = true;
+    final cubit = CallCubit(
+      client,
+      LoadProfileUseCase(_FakeProfileRepository()),
+      audio,
+      historyRepository: history,
+      consentRepository: consent,
+    );
+    await cubit.startCall();
+    await Future<void>.delayed(Duration.zero);
+    await cubit.setMicrophoneEnabled(false);
+    expect(client.actions, ['prepare', 'commit']);
+    client.emit(
+      const RealtimeCallTranscript(role: RealtimeCallRole.user, text: '入力'),
+    );
+    client.emit(
+      const RealtimeCallTranscript(
+        role: RealtimeCallRole.assistant,
+        text: '応答',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(history.saved.last.messages.map((message) => message.text), [
+      '入力',
+      '応答',
+    ]);
+    expect(cubit.state.latestText, '応答');
+    await cubit.close();
+  });
+
+  test('手動通話で履歴保存先がない場合は接続しない', () async {
+    final audio = _FakeRealtimeCallAudio();
+    final client = _ExplicitMockCallClient(audio);
+    final cubit = CallCubit(
+      client,
+      LoadProfileUseCase(_FakeProfileRepository()),
+      audio,
+      consentRepository: _FakeCallConsentRepository()..accepted = true,
+    );
+    await cubit.startCall();
+    expect(client.connectCount, 0);
+    expect(cubit.state.status, CallStatus.failure);
+    await cubit.close();
+  });
+
+  test('履歴の保存失敗では通話を停止し障害を示す', () async {
+    final audio = _FakeRealtimeCallAudio();
+    final client = _ExplicitMockCallClient(audio);
+    final history = _RecordingCallHistory()..fail = true;
+    final cubit = CallCubit(
+      client,
+      LoadProfileUseCase(_FakeProfileRepository()),
+      audio,
+      historyRepository: history,
+      consentRepository: _FakeCallConsentRepository()..accepted = true,
+    );
+    await cubit.startCall();
+    await Future<void>.delayed(Duration.zero);
+    client.emit(
+      const RealtimeCallTranscript(role: RealtimeCallRole.user, text: '入力'),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(cubit.state.status, CallStatus.failure);
+    expect(cubit.state.failure, RealtimeCallFailureKind.unavailable);
+    await cubit.close();
+  });
+
+  test('削除中に遅れて成立した接続は先行する停止完了後に再停止する', () async {
+    final client = _DelayedConnectCallClient(blockFirstClose: true);
+    final cubit = CallCubit(
+      client,
+      LoadProfileUseCase(_FakeProfileRepository()),
+      _FakeRealtimeCallAudio(),
+      historyRepository: _RecordingCallHistory(),
+    );
+    final starting = cubit.startCall();
+    for (var attempt = 0; attempt < 10 && client.connectCount == 0; attempt++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(client.connectCount, 1);
+
+    final deletion = cubit.prepareHistoryDeletion();
+    await Future<void>.delayed(Duration.zero);
+    expect(client.closeCount, 1);
+    expect(await deletion, isTrue);
+
+    client.connectComplete.complete();
+    await starting;
+    await Future<void>.delayed(Duration.zero);
+    expect(client.closeCount, 1);
+    expect(client.upstreamConnected, isTrue);
+
+    client.firstCloseComplete.complete();
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(client.closeCount, 2);
+    expect(client.upstreamConnected, isFalse);
+    expect(cubit.state.failure, RealtimeCallFailureKind.stopUnconfirmed);
+    await cubit.close();
+    await client.dispose();
+  });
+
+  test('削除後の遅延接続を再停止できなくても履歴封止を維持する', () async {
+    final client = _DelayedConnectCallClient(failSecondClose: true);
+    final history = _RecordingCallHistory();
+    final cubit = CallCubit(
+      client,
+      LoadProfileUseCase(_FakeProfileRepository()),
+      _FakeRealtimeCallAudio(),
+      historyRepository: history,
+    );
+    final starting = cubit.startCall();
+    for (var attempt = 0; attempt < 10 && client.connectCount == 0; attempt++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(client.connectCount, 1);
+    expect(await cubit.prepareHistoryDeletion(), isTrue);
+
+    client.connectComplete.complete();
+    await starting;
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(client.closeCount, 2);
+    expect(client.upstreamConnected, isTrue);
+    expect(cubit.state.failure, RealtimeCallFailureKind.stopUnconfirmed);
+
+    await cubit.startCall();
+    expect(client.connectCount, 1);
+    expect(history.saved, isEmpty);
+    await cubit.close();
+    await client.dispose();
+  });
+
+  test('削除中に通話保留が必要になった後は別Cubitからの新規通話を拒否する', () async {
+    final holdStore = _MemoryCallHistoryDeletionHoldStore();
+    final coordinator = CallHistoryDeletionCoordinator(holdStore);
+    final sessions = _RecordingChatSessionRepository();
+    final activeClient = _FakeRealtimeCallClient();
+    final activeCubit = CallCubit(
+      activeClient,
+      LoadProfileUseCase(_FakeProfileRepository()),
+      _FakeRealtimeCallAudio(),
+      historyRepository: _RecordingCallHistory(),
+      historyDeletionCoordinator: coordinator,
+    );
+    await activeCubit.startCall();
+    await Future<void>.delayed(Duration.zero);
+
+    await DeleteChatHistoryUseCase(
+      sessions,
+      callHistoryDeletionCoordinator: coordinator,
+    ).call();
+
+    final blockedClient = _FakeRealtimeCallClient();
+    final blockedCubit = CallCubit(
+      blockedClient,
+      LoadProfileUseCase(_FakeProfileRepository()),
+      _FakeRealtimeCallAudio(),
+      historyRepository: _RecordingCallHistory(),
+      historyDeletionCoordinator: coordinator,
+    );
+    await blockedCubit.startCall();
+
+    expect(holdStore.blocked, isTrue);
+    expect(sessions.removedAll, isTrue);
+    expect(blockedClient.connectCount, 0);
+    expect(blockedCubit.state.status, CallStatus.failure);
+    await activeCubit.close();
+    await blockedCubit.close();
+  });
+
+  test('通話保留の読取に失敗したとき、新規接続を開始せず障害を示す', () async {
+    final coordinator = CallHistoryDeletionCoordinator(
+      _MemoryCallHistoryDeletionHoldStore()..failRead = true,
+    );
+    final client = _FakeRealtimeCallClient();
+    final cubit = CallCubit(
+      client,
+      LoadProfileUseCase(_FakeProfileRepository()),
+      _FakeRealtimeCallAudio(),
+      historyRepository: _RecordingCallHistory(),
+      historyDeletionCoordinator: coordinator,
+    );
+
+    await cubit.startCall();
+
+    expect(client.connectCount, 0);
+    expect(cubit.state.status, CallStatus.failure);
+    await cubit.close();
+  });
+
   test('旧通話設定だけでは音声送信を有効にしない', () async {
     final dependencies = createDependencies();
     expect(
@@ -105,6 +307,34 @@ void main() {
       find.widgetWithText(FilledButton, l10n.videoCallConsentAgree),
       findsOneWidget,
     );
+    await tester.tap(find.widgetWithText(TextButton, l10n.videoCallCancel));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Qwen 検証通話では専用の送信先を表示して同意を求める', (tester) async {
+    final client = _FakeRealtimeCallClient();
+    final cubit = CallCubit(
+      client,
+      LoadProfileUseCase(_FakeProfileRepository()),
+      _FakeRealtimeCallAudio(),
+      usesQwenValidation: true,
+      consentRepository: _FakeCallConsentRepository(),
+    );
+    addTearDown(cubit.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('ja'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider.value(value: cubit, child: const CallScreen()),
+      ),
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '通話を開始'));
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizations.of(tester.element(find.byType(AlertDialog)));
+    expect(find.text(l10n.videoCallQwenValidationNotice), findsOneWidget);
+    expect(find.text(l10n.videoCallRealtimeNotice), findsNothing);
+    expect(client.connectCount, 0);
     await tester.tap(find.widgetWithText(TextButton, l10n.videoCallCancel));
     await tester.pumpAndSettle();
   });
@@ -266,6 +496,102 @@ void main() {
     await cubit.close();
   });
 
+  test('振り返りの明示設定と保存先の両方がある場合だけ文字起こしを要求する', () async {
+    final preferences = LocalCallPreferencesRepository(
+      SecureSettingsStore(TestSecureStorage()),
+    );
+    final feedback = _PendingCallFeedbackRepository();
+    for (final (enabled, withRepository) in [
+      (false, true),
+      (true, false),
+      (true, true),
+    ]) {
+      await preferences.save((
+        subtitles: false,
+        translation: false,
+        feedback: enabled,
+      ));
+      final client = _FakeRealtimeCallClient();
+      final cubit = CallCubit(
+        client,
+        LoadProfileUseCase(_FakeProfileRepository()),
+        _FakeRealtimeCallAudio(),
+        callPreferences: CallPreferencesUseCase(preferences),
+        feedbackRepository: withRepository ? feedback : null,
+      );
+      await cubit.startCall();
+      expect(client.request?.collectFeedback, enabled && withRepository);
+      await cubit.close();
+    }
+  });
+
+  test('分析用発話を破棄した場合は終了後にも送信しない', () async {
+    final preferences = LocalCallPreferencesRepository(
+      SecureSettingsStore(TestSecureStorage()),
+    );
+    await preferences.save((
+      subtitles: false,
+      translation: false,
+      feedback: true,
+    ));
+    final feedback = _PendingCallFeedbackRepository();
+    final client = _FakeRealtimeCallClient();
+    final cubit = CallCubit(
+      client,
+      LoadProfileUseCase(_FakeProfileRepository()),
+      _FakeRealtimeCallAudio(),
+      callPreferences: CallPreferencesUseCase(preferences),
+      feedbackRepository: feedback,
+    );
+    await cubit.startCall();
+    await Future<void>.delayed(Duration.zero);
+    for (final text in [
+      'First sample sentence.',
+      'Second sample sentence.',
+      'Third sample sentence.',
+    ]) {
+      client.emit(
+        RealtimeCallTranscript(role: RealtimeCallRole.user, text: text),
+      );
+    }
+    await Future<void>.delayed(Duration.zero);
+    cubit.discardCallFeedback();
+    await cubit.endCall();
+    expect(feedback.submissionCount, 0);
+    expect(cubit.state.feedbackInsufficient, isFalse);
+    await cubit.close();
+  });
+
+  test('振り返りが有効でも発話が不足するときは生成せず不足を示す', () async {
+    final preferences = LocalCallPreferencesRepository(
+      SecureSettingsStore(TestSecureStorage()),
+    );
+    await preferences.save((
+      subtitles: false,
+      translation: false,
+      feedback: true,
+    ));
+    final feedback = _PendingCallFeedbackRepository();
+    final client = _FakeRealtimeCallClient();
+    final cubit = CallCubit(
+      client,
+      LoadProfileUseCase(_FakeProfileRepository()),
+      _FakeRealtimeCallAudio(),
+      callPreferences: CallPreferencesUseCase(preferences),
+      feedbackRepository: feedback,
+    );
+    await cubit.startCall();
+    await Future<void>.delayed(Duration.zero);
+    client.emit(
+      const RealtimeCallTranscript(role: RealtimeCallRole.user, text: 'Short.'),
+    );
+    await Future<void>.delayed(Duration.zero);
+    await cubit.endCall();
+    expect(feedback.submissionCount, 0);
+    expect(cubit.state.feedbackInsufficient, isTrue);
+    await cubit.close();
+  });
+
   test('通話終了イベントと手動終了は同じ日別フィードバック送信を待つ', () async {
     final client = _FakeRealtimeCallClient();
     final feedbackRepository = _PendingCallFeedbackRepository();
@@ -297,6 +623,12 @@ void main() {
       const RealtimeCallTranscript(
         role: RealtimeCallRole.user,
         text: 'The quiet atmosphere helps me focus.',
+      ),
+    );
+    client.emit(
+      const RealtimeCallTranscript(
+        role: RealtimeCallRole.user,
+        text: 'I would like to visit this place again.',
       ),
     );
     await Future<void>.delayed(Duration.zero);
@@ -366,6 +698,40 @@ void main() {
     await tester.pump();
     expect(find.text('assistant caption'), findsNothing);
     await tester.runAsync(cubit.close);
+  });
+
+  testWidgets('接続中は狭い画面でもプログレスを円形で表示する', (tester) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final permission = Completer<bool>();
+    final cubit = CallCubit(
+      _FakeRealtimeCallClient(),
+      LoadProfileUseCase(_FakeProfileRepository()),
+      _FakeRealtimeCallAudio(permission: permission.future),
+      usesOnDeviceSpeech: true,
+      consentRepository: _FakeCallConsentRepository()..accepted = true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider.value(value: cubit, child: const CallScreen()),
+      ),
+    );
+    final starting = cubit.startCall();
+    tester.view.physicalSize = const Size(320, 400);
+    tester.view.devicePixelRatio = 1;
+    await tester.pump();
+    final progress = find.byType(CircularProgressIndicator);
+    expect(progress, findsOneWidget);
+    expect(tester.getSize(progress), const Size(36, 36));
+    expect(tester.takeException(), isNull);
+    permission.complete(false);
+    await starting;
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+    await tester.pump();
+    await cubit.close();
   });
 
   testWidgets('権限ダイアログ中の非アクティブは許容し、背景移行では通話を終了する', (tester) async {
@@ -520,6 +886,25 @@ void main() {
       expect(audio.microphoneStopped, isTrue);
     });
 
+    test('手動ターン方式ではマイク停止後に発話を確定する', () async {
+      final client = _ManualTurnRealtimeCallClient();
+      final audio = _FakeRealtimeCallAudio();
+      final cubit = CallCubit(
+        client,
+        LoadProfileUseCase(_FakeProfileRepository()),
+        audio,
+      );
+      addTearDown(cubit.close);
+
+      await cubit.startCall();
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.requiresExplicitTurnEnd, isTrue);
+      await cubit.setMicrophoneEnabled(false);
+
+      expect(audio.microphoneStopped, isTrue);
+      expect(client.finishedInputTurnCount, 1);
+    });
+
     test('does not connect when microphone permission is denied', () async {
       final client = _FakeRealtimeCallClient();
       final audio = _FakeRealtimeCallAudio(permissionGranted: false);
@@ -540,6 +925,51 @@ void main() {
       );
       expect(client.connectCount, 0);
       expect(audio.openCount, 0);
+    });
+
+    for (final (label, gate) in <(String, ExternalAiSendGate)>[
+      ('未同意・拒否・旧版のみ', _FakeExternalAiSendGate(allowed: false)),
+      ('同意の判定で例外', _FakeExternalAiSendGate(allowed: true, throws: true)),
+    ]) {
+      test('外部AIの一括同意が$labelのとき、マイクも接続も開始しない', () async {
+        final client = _FakeRealtimeCallClient();
+        final audio = _FakeRealtimeCallAudio();
+        final cubit = CallCubit(
+          client,
+          LoadProfileUseCase(_FakeProfileRepository()),
+          audio,
+          externalAiGate: gate,
+        );
+        addTearDown(cubit.close);
+
+        await cubit.startCall();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(cubit.state.status, CallStatus.failure);
+        expect(
+          cubit.state.failure,
+          RealtimeCallFailureKind.externalAiConsentRequired,
+        );
+        expect(client.connectCount, 0);
+        expect(audio.openCount, 0);
+      });
+    }
+
+    test('外部AIの一括同意が現行版のとき、通話を接続する', () async {
+      final client = _FakeRealtimeCallClient();
+      final audio = _FakeRealtimeCallAudio();
+      final cubit = CallCubit(
+        client,
+        LoadProfileUseCase(_FakeProfileRepository()),
+        audio,
+        externalAiGate: _FakeExternalAiSendGate(allowed: true),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.startCall();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(client.connectCount, 1);
     });
 
     test('端末内通話で権限を拒否したとき、再試行できる', () async {
@@ -1111,6 +1541,19 @@ class _PlaybackTrackingClient extends _FakeRealtimeCallClient
   void playbackFinished(int id) => finished.add(id);
 }
 
+class _FakeExternalAiSendGate implements ExternalAiSendGate {
+  _FakeExternalAiSendGate({required this.allowed, this.throws = false});
+
+  final bool allowed;
+  final bool throws;
+
+  @override
+  Future<bool> allowsExternalSend() async {
+    if (throws) throw StateError('consent read failed');
+    return allowed;
+  }
+}
+
 class _FakeRealtimeCallClient implements RealtimeCallClient {
   _FakeRealtimeCallClient({this.blockConnect = false});
 
@@ -1149,6 +1592,151 @@ class _FakeRealtimeCallClient implements RealtimeCallClient {
     closed = true;
     if (blockConnect && !connectComplete.isCompleted) return;
     await _controller.close();
+  }
+}
+
+class _DelayedConnectCallClient implements RealtimeCallClient {
+  _DelayedConnectCallClient({
+    this.blockFirstClose = false,
+    this.failSecondClose = false,
+  });
+
+  final bool blockFirstClose;
+  final bool failSecondClose;
+  final connectComplete = Completer<void>();
+  final firstCloseComplete = Completer<void>();
+  final _events = StreamController<RealtimeCallEvent>.broadcast();
+  int connectCount = 0;
+  int closeCount = 0;
+  bool upstreamConnected = false;
+
+  @override
+  Stream<RealtimeCallEvent> get events => _events.stream;
+
+  @override
+  Future<void> connect(RealtimeCallRequest request) async {
+    connectCount++;
+    await connectComplete.future;
+    upstreamConnected = true;
+    _events.add(const RealtimeCallConnected());
+  }
+
+  @override
+  Future<void> close() async {
+    closeCount++;
+    if (blockFirstClose && closeCount == 1) {
+      await firstCloseComplete.future;
+    }
+    if (failSecondClose && closeCount == 2) {
+      throw StateError('再停止失敗');
+    }
+    upstreamConnected = false;
+  }
+
+  @override
+  Future<void> sendAudio(Uint8List bytes) async {}
+
+  Future<void> dispose() => _events.close();
+}
+
+class _MemoryCallHistoryDeletionHoldStore
+    implements CallHistoryDeletionHoldStore {
+  bool blocked = false;
+  bool failRead = false;
+
+  @override
+  Future<bool> isBlocked() async {
+    if (failRead) throw Exception('read');
+    return blocked;
+  }
+
+  @override
+  Future<void> block() async => blocked = true;
+}
+
+class _RecordingChatSessionRepository implements ChatSessionRepository {
+  bool removedAll = false;
+
+  @override
+  List<ChatConversation> getConversations() => const [];
+
+  @override
+  ChatConversation? findConversation(String id) => null;
+
+  @override
+  void saveConversation(ChatConversation conversation) {}
+
+  @override
+  bool deleteConversation(String id) => false;
+
+  @override
+  void deleteAllConversations() {}
+
+  @override
+  bool get storesHistoryOnServer => false;
+
+  @override
+  Future<void> refreshConversations() async {}
+
+  @override
+  Future<ChatConversation?> openConversation(String id) async => null;
+
+  @override
+  Future<bool> removeConversation(String id) async => false;
+
+  @override
+  Future<void> removeAllConversations() async => removedAll = true;
+
+  @override
+  Stream<List<ChatConversation>> watchConversations() => const Stream.empty();
+}
+
+class _ManualTurnRealtimeCallClient extends _FakeRealtimeCallClient
+    implements RealtimeCallTurnControl {
+  int finishedInputTurnCount = 0;
+
+  @override
+  Future<void> finishInputTurn() async {
+    finishedInputTurnCount++;
+  }
+}
+
+class _ExplicitMockCallClient extends _FakeRealtimeCallClient
+    implements
+        ManualCallMicrophoneLifecycle,
+        CallMicrophoneLifecycle,
+        RealtimeCallTurnControl {
+  _ExplicitMockCallClient(this.audio);
+  final _FakeRealtimeCallAudio audio;
+  final actions = <String>[];
+
+  @override
+  void prepareInputTurn() => actions.add('prepare');
+
+  @override
+  Future<void> finishInputTurn() async {
+    if (audio.microphoneActive) throw StateError('録音が停止していません');
+    actions.add('commit');
+  }
+
+  @override
+  Future<void> resetMicrophone() async => actions.add('clear');
+
+  @override
+  void resumeMicrophone() {}
+
+  @override
+  void setTurnGuard(int? Function() currentGeneration) {}
+}
+
+class _RecordingCallHistory implements CallHistoryRepository {
+  final saved = <CallHistory>[];
+  bool fail = false;
+
+  @override
+  Future<void> save(CallHistory history) async {
+    if (fail) throw StateError('保存失敗');
+    saved.add(history);
   }
 }
 
@@ -1286,7 +1874,6 @@ class _FakeProfileRepository implements ProfileRepository {
     learningLanguage: LearningLanguage.en,
     conversationMode: ConversationMode.daily,
     occupation: null,
-    birthDate: null,
   );
 
   @override

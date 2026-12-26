@@ -5,6 +5,7 @@ import 'package:halolang/core/database/conversation_database.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
 import 'package:halolang/core/models/profile.dart';
 import 'package:halolang/features/chat/data/drift_chat_session_repository.dart';
+import 'package:halolang/features/chat/domain/ai_chat_client.dart';
 import 'package:halolang/features/chat/domain/chat_conversation.dart';
 import 'package:halolang/features/chat/domain/chat_message.dart';
 import 'package:halolang/features/chat/domain/chat_scenario.dart';
@@ -50,7 +51,7 @@ void main() {
 
   setUp(() async {
     database = ConversationDatabase(NativeDatabase.memory());
-    repository = DriftChatSessionRepository(database);
+    repository = DriftChatSessionRepository(database, clock: () => now);
     await repository.load();
   });
 
@@ -61,7 +62,7 @@ void main() {
 
   Future<DriftChatSessionRepository> reopen() async {
     await repository.flush();
-    final reopened = DriftChatSessionRepository(database);
+    final reopened = DriftChatSessionRepository(database, clock: () => now);
     await reopened.load();
     return reopened;
   }
@@ -165,7 +166,7 @@ void main() {
     await rotating.close();
   });
 
-  test('鍵の交換に失敗しても全件削除は完了する', () async {
+  test('鍵の交換に失敗したとき、全件削除は失敗を返す', () async {
     final rotating = DriftChatSessionRepository(
       database,
       rotateKey: () async => throw StateError('rotate'),
@@ -173,7 +174,10 @@ void main() {
     await rotating.load();
     rotating.saveConversation(_conversation('a', updatedAt: now));
 
-    await rotating.removeAllConversations();
+    await expectLater(
+      rotating.removeAllConversations(),
+      throwsA(isA<ChatApiException>()),
+    );
 
     expect(rotating.getConversations(), isEmpty);
     expect(await database.select(database.conversations).get(), isEmpty);

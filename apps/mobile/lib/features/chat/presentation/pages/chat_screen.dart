@@ -917,6 +917,8 @@ class _FailureNotice extends StatelessWidget {
     final message = switch (currentFailure.kind) {
       ChatFailureKind.featureUnavailable when hasScenario =>
         l10n.chatScenarioNotAvailable,
+      ChatFailureKind.externalAiConsentRequired =>
+        l10n.chatExternalAiConsentRequired,
       ChatFailureKind.notConfigured ||
       ChatFailureKind.featureUnavailable => l10n.chatUnavailable,
       ChatFailureKind.invalidInput => l10n.chatInvalidInput,
@@ -943,14 +945,27 @@ class _FailureNotice extends StatelessWidget {
         currentFailure.kind == ChatFailureKind.rateLimited && retryAt != null
         ? '$message ${l10n.chatRetryAt(intl.DateFormat.Hm(l10n.localeName).format(retryAt.toLocal()))}'
         : message;
+    final errorText = Text(
+      displayMessage,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: Theme.of(context).colorScheme.error,
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: Text(
-        displayMessage,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-          color: Theme.of(context).colorScheme.error,
-        ),
-      ),
+      child: currentFailure.kind == ChatFailureKind.externalAiConsentRequired
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                errorText,
+                TextButton(
+                  onPressed: () =>
+                      context.push<bool>('/external-ai-consent-review'),
+                  child: Text(l10n.externalAiConsentOpen),
+                ),
+              ],
+            )
+          : errorText,
     );
   }
 }

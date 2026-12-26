@@ -31,7 +31,7 @@ class LocalCallPreferencesRepository implements CallPreferencesRepository {
             return Success((
               subtitles: subtitles,
               translation: translation,
-              feedback: feedback && decoded['feedbackNoticeVersion'] == 1,
+              feedback: feedback && decoded['feedbackNoticeVersion'] == 2,
             ));
           }
         } on FormatException {
@@ -51,7 +51,7 @@ class LocalCallPreferencesRepository implements CallPreferencesRepository {
       'subtitles': preferences.subtitles,
       'translation': preferences.translation,
       'feedback': preferences.feedback,
-      'feedbackNoticeVersion': 1,
+      'feedbackNoticeVersion': 2,
     }),
   );
 }

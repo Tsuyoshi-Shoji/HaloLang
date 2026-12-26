@@ -18,7 +18,6 @@ void main() {
     learningLanguage: LearningLanguage.en,
     conversationMode: ConversationMode.daily,
     occupation: null,
-    birthDate: null,
   );
   late _SaveProfile save;
   setUp(() => save = _SaveProfile());
@@ -59,7 +58,6 @@ void main() {
           learningLanguage: LearningLanguage.en,
           conversationMode: ConversationMode.business,
           occupation: Occupation.sales,
-          birthDate: null,
         ), confirmedPlan: Plan.standard),
       ).thenAnswer((_) async => const Success(null));
       return InitialSettingsCubit(save);

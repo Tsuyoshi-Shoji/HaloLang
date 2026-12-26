@@ -34,10 +34,9 @@ class TermsCubit extends Cubit<TermsState> {
     });
   }
 
-  Future<void> accept({required bool isAdultConfirmed}) async {
+  Future<void> accept() async {
     final documents = state.documents;
-    if (!isAdultConfirmed ||
-        documents == null ||
+    if (documents == null ||
         state.loadStatus != OperationStatus.success ||
         state.saveStatus == OperationStatus.loading ||
         state.saveStatus == OperationStatus.success) {

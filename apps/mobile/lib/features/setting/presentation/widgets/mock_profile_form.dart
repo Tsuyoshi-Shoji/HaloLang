@@ -19,7 +19,6 @@ class MockProfileForm extends StatefulWidget {
 class _MockProfileFormState extends State<MockProfileForm> {
   String? _name;
   Occupation? _occupation = Occupation.officeWorker;
-  DateTime _birthDate = mockSampleBirthDate;
   LearningLanguage _language = LearningLanguage.en;
   ConversationMode _mode = ConversationMode.daily;
 
@@ -42,10 +41,8 @@ class _MockProfileFormState extends State<MockProfileForm> {
           ? null
           : _PersonalDetails(
               occupation: _occupation,
-              birthDate: _birthDate,
               onOccupationChanged: (occupation) =>
                   setState(() => _occupation = occupation),
-              onBirthDatePressed: () => _selectBirthDate(context),
             ),
       selectionNotice: Text(
         l10n.mockSelectionNotice,
@@ -57,32 +54,16 @@ class _MockProfileFormState extends State<MockProfileForm> {
       },
     );
   }
-
-  Future<void> _selectBirthDate(BuildContext context) async {
-    final selectedDate = await showDatePicker(
-      context: context,
-      initialDate: _birthDate,
-      firstDate: DateTime(1900),
-      lastDate: DateTime.now(),
-    );
-    if (selectedDate != null && mounted) {
-      setState(() => _birthDate = selectedDate);
-    }
-  }
 }
 
 class _PersonalDetails extends StatelessWidget {
   const _PersonalDetails({
     required this.occupation,
-    required this.birthDate,
     required this.onOccupationChanged,
-    required this.onBirthDatePressed,
   });
 
   final Occupation? occupation;
-  final DateTime birthDate;
   final ValueChanged<Occupation?> onOccupationChanged;
-  final VoidCallback onBirthDatePressed;
 
   @override
   Widget build(BuildContext context) {
@@ -105,23 +86,6 @@ class _PersonalDetails extends StatelessWidget {
                 ),
             ],
             onChanged: onOccupationChanged,
-          ),
-          const SizedBox(height: 16),
-          Semantics(
-            button: true,
-            child: InkWell(
-              key: const ValueKey('profile-birth-date'),
-              onTap: onBirthDatePressed,
-              child: InputDecorator(
-                decoration: InputDecoration(
-                  labelText: l10n.mockBirthDate,
-                  suffixIcon: const Icon(Icons.calendar_today_outlined),
-                ),
-                child: Text(
-                  MaterialLocalizations.of(context).formatMediumDate(birthDate),
-                ),
-              ),
-            ),
           ),
         ],
       ),

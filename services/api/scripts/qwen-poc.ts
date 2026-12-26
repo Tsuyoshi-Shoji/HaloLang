@@ -1,9 +1,6 @@
 import { open } from 'node:fs/promises';
-import { performance } from 'node:perf_hooks';
-import { TranscribeStreamingClient } from '@aws-sdk/client-transcribe-streaming';
 import { connectQwenProbe, QwenPocError, runQwenProbe } from '../src/integrations/qwen-poc.js';
 import { OpenAiClient } from '../src/integrations/openai-client.js';
-import { amazonTranscriptionStream, transcribeQwenPocAudio } from '../src/integrations/qwen-transcription-poc.js';
 
 async function main(): Promise<void> {
   if (process.env.QWEN_POC_CONFIRM_SYNTHETIC !== 'yes') {
@@ -32,42 +29,25 @@ async function main(): Promise<void> {
   } finally {
     await file.close();
   }
-  const inspect = process.env.QWEN_POC_CONFIRM_TRANSCRIPTION === 'yes';
-  if (process.env.QWEN_POC_CONFIRM_TRANSCRIPTION && !inspect) {
-    throw new QwenPocError('文字起こし検証の確認値は yes を指定してください。');
-  }
   const language = process.env.QWEN_POC_LANGUAGE;
   const openAiKey = process.env.OPENAI_API_KEY;
-  if (inspect && ((!openAiKey || !openAiKey.trim()) ||
-      (language !== 'ja-JP' && language !== 'en-US' && language !== 'zh-CN' && language !== 'ko-KR'))) {
-    throw new QwenPocError('文字起こし検証には言語と OpenAI の検証用キーが必要です。');
+  if (!openAiKey?.trim() ||
+      (language !== 'ja' && language !== 'en' && language !== 'zh-Hans' && language !== 'ko')) {
+    throw new QwenPocError('安全性検査には対象言語と OpenAI の検証用キーが必要です。');
   }
   const socket = connectQwenProbe(workspace, region, key);
-  const transcribe = inspect ? new TranscribeStreamingClient({ region: 'ap-northeast-1', maxAttempts: 1 }) : undefined;
   try {
-    const result = await runQwenProbe(socket, audio, voice, inspect ? 90_000 : 45_000,
-      transcribe && openAiKey && language &&
-      (language === 'ja-JP' || language === 'en-US' || language === 'zh-CN' || language === 'ko-KR')
-        ? async (outputAudio, providerTranscript, signal) => {
-          const started = performance.now();
-          const spokenTranscript = await transcribeQwenPocAudio(
-            outputAudio, language, amazonTranscriptionStream(transcribe), 30_000, signal,
-          );
-          if (signal.aborted) throw new QwenPocError('Qwen 音声の検証が中断されました。');
-          const moderationBlocked = await new OpenAiClient(openAiKey).isFlagged([
-            providerTranscript, spokenTranscript,
-          ]);
-          return {
-            transcriptMatch: providerTranscript.normalize('NFC') === spokenTranscript.normalize('NFC'),
-            moderationBlocked,
-            inspectionDurationMs: performance.now() - started,
-          };
-        } : undefined,
+    const moderation = new OpenAiClient(openAiKey);
+    const result = await runQwenProbe(
+      socket,
+      audio,
+      voice,
+      (transcript) => moderation.isFlagged([transcript]),
+      90_000,
     );
-    console.log(JSON.stringify(result, null, 2));
-    console.log('未承認音声は破棄しました。初回音声の到着時間は安全性検査後の再生遅延ではありません。');
+    console.log(JSON.stringify({ language, ...result }, null, 2));
+    console.log('検査済みの数値だけを表示しました。応答音声・文字起こしは破棄しています。');
   } finally {
-    transcribe?.destroy();
     audio.fill(0);
   }
 }

@@ -59,26 +59,7 @@ typedef Profile = ({
   LearningLanguage learningLanguage,
   ConversationMode conversationMode,
   Occupation? occupation,
-  DateTime? birthDate,
 });
-
-bool isValidStoredBirthDate(DateTime? date) {
-  if (date == null) return true;
-  return date.year >= 1900 &&
-      date.hour == 0 &&
-      date.minute == 0 &&
-      date.second == 0 &&
-      date.millisecond == 0 &&
-      date.microsecond == 0 &&
-      !date.isUtc;
-}
-
-bool isValidBirthDate(DateTime? date) {
-  if (!isValidStoredBirthDate(date)) return false;
-  final today = DateTime.now();
-  return date == null ||
-      !date.isAfter(DateTime(today.year, today.month, today.day));
-}
 
 bool isValidDisplayName(String value) {
   final length = value.trim().runes.length;

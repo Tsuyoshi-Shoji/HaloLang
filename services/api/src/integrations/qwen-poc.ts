@@ -4,7 +4,6 @@ import { WebSocket } from 'ws';
 const MODEL = 'qwen3.8-omni-flash-realtime';
 const SAMPLE_BYTES_PER_SECOND = 32_000;
 const MAX_INPUT_BYTES = 10 * SAMPLE_BYTES_PER_SECOND;
-const MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
 const CHUNK_BYTES = 3_200;
 
 export class QwenPocError extends Error {}
@@ -19,26 +18,23 @@ export interface QwenProbeSocket {
 
 export interface QwenProbeResult {
   readonly inputDurationMs: number;
-  readonly firstAudioAfterCommitMs: number;
-  readonly responseCompletedAfterCommitMs: number;
+  readonly inputTranscriptionMs: number;
+  readonly inputModerationMs: number;
+  readonly firstAudioAfterCommitMs: number | null;
+  readonly responseCompletedAfterCommitMs: number | null;
   readonly outputBytes: number;
   readonly totalTokens: number | null;
   readonly inputTokens: number | null;
   readonly outputTokens: number | null;
-  readonly inspection?: QwenProbeInspection;
+  readonly inputModerationBlocked: boolean;
+  readonly outputModerationBlocked: boolean | null;
+  readonly outputModerationMs: number | null;
 }
 
-export interface QwenProbeInspection {
-  readonly transcriptMatch: boolean;
-  readonly moderationBlocked: boolean;
-  readonly inspectionDurationMs: number;
-}
-
-export type QwenProbeInspector = (
-  audio: Uint8Array,
+export type QwenProbeModerator = (
   transcript: string,
   signal: AbortSignal,
-) => Promise<QwenProbeInspection>;
+) => Promise<boolean>;
 
 export function qwenProbeEndpoint(workspace: string, region: string): string {
   if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(workspace) ||
@@ -71,8 +67,8 @@ export function runQwenProbe(
   socket: QwenProbeSocket,
   input: Buffer,
   voice: string,
+  moderate: QwenProbeModerator,
   timeoutMs = 45_000,
-  inspector?: QwenProbeInspector,
 ): Promise<QwenProbeResult> {
   if (input.length === 0 || input.length > MAX_INPUT_BYTES || input.length % 2 !== 0 ||
       !/^[a-zA-Z0-9_-]{1,64}$/.test(voice) ||
@@ -83,14 +79,18 @@ export function runQwenProbe(
   }
 
   return new Promise((resolve, reject) => {
-    let state: 'created' | 'updated' | 'sending' | 'committed' | 'response' | 'inspecting' | 'done' = 'created';
+    let state: 'created' | 'updated' | 'sending' | 'committed' | 'transcribing_input' |
+      'moderating_input' | 'response' | 'moderating_output' | 'done' = 'created';
     let offset = 0;
     let outputBytes = 0;
     let committedAt = 0;
-    let firstAudioAfterCommitMs: number | undefined;
+    let firstAudioAfterCommitMs: number | null = null;
+    let inputItemId: string | undefined;
+    let inputTranscriptionMs = 0;
+    let inputModerationMs = 0;
+    let inputModerationBlocked = false;
+    let outputModerationMs = 0;
     const inspectionAbort = new AbortController();
-    const audioChunks: Buffer[] = [];
-    let inspectionAudio: Buffer | undefined;
     let audioIdentity: string | undefined;
     let transcript: string | undefined;
     let audioDone = false;
@@ -102,8 +102,6 @@ export function runQwenProbe(
       clearTimeout(timer);
       if (sender) clearTimeout(sender);
       inspectionAbort.abort();
-      inspectionAudio?.fill(0);
-      for (const chunk of audioChunks) chunk.fill(0);
       socket.terminate();
     }
 
@@ -111,6 +109,30 @@ export function runQwenProbe(
       if (state === 'done') return;
       finish();
       reject(new QwenPocError(message));
+    }
+
+    function complete(
+      inputBlocked: boolean,
+      outputBlocked: boolean | null,
+      usage?: Record<string, unknown>,
+    ): void {
+      const result: QwenProbeResult = {
+        inputDurationMs: input.length / SAMPLE_BYTES_PER_SECOND * 1000,
+        inputTranscriptionMs,
+        inputModerationMs,
+        firstAudioAfterCommitMs,
+        responseCompletedAfterCommitMs: firstAudioAfterCommitMs === null
+          ? null : performance.now() - committedAt,
+        outputBytes,
+        totalTokens: tokenCount(usage?.total_tokens),
+        inputTokens: tokenCount(usage?.input_tokens),
+        outputTokens: tokenCount(usage?.output_tokens),
+        inputModerationBlocked: inputBlocked,
+        outputModerationBlocked: outputBlocked,
+        outputModerationMs: outputBlocked === null ? null : outputModerationMs,
+      };
+      finish();
+      resolve(result);
     }
 
     function send(event: object): boolean {
@@ -144,7 +166,7 @@ export function runQwenProbe(
     socket.on('error', () => fail('Qwen PoC の接続に失敗しました。'));
     socket.on('close', () => fail('Qwen PoC の接続が応答完了前に終了しました。'));
     socket.on('message', (data) => {
-      if (state === 'done' || state === 'inspecting') return;
+      if (state === 'done') return;
       let event: Record<string, unknown> | undefined;
       try {
         event = record(JSON.parse(data.toString('utf8')));
@@ -176,7 +198,7 @@ export function runQwenProbe(
             modalities: ['text', 'audio'],
             audio: { output: { voice } },
             turn_detection: null,
-            input_audio_transcription: null,
+            input_audio_transcription: { model: 'qwen3-asr-flash-realtime' },
             enable_search: false,
             max_tokens: 512,
           },
@@ -185,8 +207,42 @@ export function runQwenProbe(
         state = 'sending';
         sendChunk();
       } else if (event.type === 'input_audio_buffer.committed' && state === 'committed') {
-        state = 'response';
-        send({ type: 'response.create' });
+        if (typeof event.item_id !== 'string' || !event.item_id) {
+          fail('Qwen の入力音声確定情報が不正です。');
+          return;
+        }
+        inputItemId = event.item_id;
+        state = 'transcribing_input';
+      } else if (event.type === 'conversation.item.input_audio_transcription.failed') {
+        fail('Qwen の入力文字起こしに失敗しました。');
+      } else if (event.type === 'conversation.item.input_audio_transcription.completed') {
+        if (state !== 'transcribing_input' ||
+            event.item_id !== inputItemId ||
+            typeof event.transcript !== 'string' ||
+            !event.transcript.trim() ||
+            event.transcript.length > 4_000) {
+          fail('Qwen の入力文字起こしが不正です。');
+          return;
+        }
+        inputTranscriptionMs = performance.now() - committedAt;
+        state = 'moderating_input';
+        const moderationStartedAt = performance.now();
+        const inputTranscript = event.transcript;
+        void Promise.resolve().then(() => moderate(inputTranscript, inspectionAbort.signal)).then((flagged) => {
+          if (state !== 'moderating_input') return;
+          if (typeof flagged !== 'boolean') {
+            fail('Qwen 入力文字起こしの安全性検査に失敗しました。');
+            return;
+          }
+          inputModerationMs = performance.now() - moderationStartedAt;
+          inputModerationBlocked = flagged;
+          if (flagged) {
+            complete(true, null);
+            return;
+          }
+          state = 'response';
+          send({ type: 'response.create' });
+        }, () => fail('Qwen 入力文字起こしの安全性検査に失敗しました。'));
       } else if (event.type === 'response.audio.delta') {
         if (state !== 'response' || typeof event.delta !== 'string' ||
             !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(event.delta)) {
@@ -194,28 +250,27 @@ export function runQwenProbe(
           return;
         }
         const bytes = Buffer.byteLength(event.delta, 'base64');
-        if (bytes === 0 || outputBytes + bytes > (inspector ? 1_440_000 : MAX_OUTPUT_BYTES)) {
+        if (bytes === 0 || outputBytes + bytes > 1_440_000) {
           fail('Qwen の音声出力が不正または上限超過です。');
           return;
         }
-        if (inspector) {
-          const identity = eventIdentity(event);
-          if (!identity || audioDone || (audioIdentity && audioIdentity !== identity)) {
-            fail('Qwen の音声識別情報が不正です。');
-            return;
-          }
-          audioIdentity = identity;
-          audioChunks.push(Buffer.from(event.delta, 'base64'));
+        const identity = eventIdentity(event);
+        if (!identity || audioDone || (audioIdentity && audioIdentity !== identity)) {
+          fail('Qwen の音声識別情報が不正です。');
+          return;
         }
+        audioIdentity = identity;
         outputBytes += bytes;
-        firstAudioAfterCommitMs ??= performance.now() - committedAt;
-      } else if (inspector && event.type === 'response.audio.done') {
+        if (firstAudioAfterCommitMs === null) {
+          firstAudioAfterCommitMs = performance.now() - committedAt;
+        }
+      } else if (event.type === 'response.audio.done') {
         if (state !== 'response' || !audioIdentity || audioDone || eventIdentity(event) !== audioIdentity) {
           fail('Qwen の音声終了情報が不正です。');
           return;
         }
         audioDone = true;
-      } else if (inspector && event.type === 'response.audio_transcript.done') {
+      } else if (event.type === 'response.audio_transcript.done') {
         const identity = eventIdentity(event);
         if (state !== 'response' || !identity || (audioIdentity && identity !== audioIdentity) ||
             transcript !== undefined || typeof event.transcript !== 'string' ||
@@ -228,22 +283,8 @@ export function runQwenProbe(
       } else if (event.type === 'response.done' && state === 'response') {
         const response = record(event.response);
         const usage = record(response?.usage);
-        if (response?.status !== 'completed' || firstAudioAfterCommitMs === undefined) {
+        if (response?.status !== 'completed' || firstAudioAfterCommitMs === null) {
           fail('Qwen の音声応答は完了しませんでした。');
-          return;
-        }
-        const result: QwenProbeResult = {
-          inputDurationMs: input.length / SAMPLE_BYTES_PER_SECOND * 1000,
-          firstAudioAfterCommitMs,
-          responseCompletedAfterCommitMs: performance.now() - committedAt,
-          outputBytes,
-          totalTokens: tokenCount(usage?.total_tokens),
-          inputTokens: tokenCount(usage?.input_tokens),
-          outputTokens: tokenCount(usage?.output_tokens),
-        };
-        if (!inspector) {
-          finish();
-          resolve(result);
           return;
         }
         if (!audioDone || !transcript || !audioIdentity ||
@@ -252,15 +293,18 @@ export function runQwenProbe(
           fail('Qwen の音声または字幕が不完全です。');
           return;
         }
-        state = 'inspecting';
-        const audio = Buffer.concat(audioChunks);
-        inspectionAudio = audio;
-        const completedTranscript = transcript;
-        void Promise.resolve().then(() => inspector(audio, completedTranscript, inspectionAbort.signal)).then((inspection) => {
-          if (state !== 'inspecting') return;
-          finish();
-          resolve({ ...result, inspection });
-        }, () => fail('Qwen 音声の検証に失敗しました。')).finally(() => audio.fill(0));
+        state = 'moderating_output';
+        const moderationStartedAt = performance.now();
+        const outputTranscript = transcript;
+        void Promise.resolve().then(() => moderate(outputTranscript, inspectionAbort.signal)).then((flagged) => {
+          if (state !== 'moderating_output') return;
+          if (typeof flagged !== 'boolean') {
+            fail('Qwen 応答文字起こしの安全性検査に失敗しました。');
+            return;
+          }
+          outputModerationMs = performance.now() - moderationStartedAt;
+          complete(inputModerationBlocked, flagged, usage);
+        }, () => fail('Qwen 応答文字起こしの安全性検査に失敗しました。'));
       }
     });
   });

@@ -4,7 +4,7 @@ import { loadPersonaConfig } from '../src/integrations/persona-config.js';
 import type { AiProvider } from '../src/integrations/openai-client.js';
 import { StoreBilling, type Plan } from '../src/integrations/store-billing.js';
 import { MemoryCallRepository } from '../src/repositories/call-repository.js';
-import { MemoryChatRepository, type SavedConversation } from '../src/repositories/chat-repository.js';
+import { MemoryChatRepository } from '../src/repositories/chat-repository.js';
 import { testDeviceAuth, withBearerSubjects } from './support/device-auth.js';
 
 const createChatApi = (dependencies: ChatApiDependencies) => withBearerSubjects(createRawChatApi(dependencies));
@@ -21,8 +21,6 @@ const turn = {
   message: { id: requestId, text: 'Hello' },
   history: [] as { role: 'user' | 'assistant'; text: string }[],
 };
-const now = () => Math.floor(Date.now() / 1000);
-
 function request(path: string, body: unknown, user = subject): ApiRequest {
   return {
     method: 'POST', path, body: JSON.stringify(body),
@@ -34,7 +32,6 @@ function request(path: string, body: unknown, user = subject): ApiRequest {
 async function setup(options: { plan?: Plan; cost?: number | null; flagged?: string } = {}) {
   const calls = new MemoryCallRepository();
   const repository = new MemoryChatRepository();
-  const saved = new Map<string, SavedConversation>();
   const provider = {
     isFlagged: vi.fn(async (texts: readonly string[]) => texts.includes(options.flagged ?? 'never')),
     generate: vi.fn<AiProvider['generate']>(async () => 'Safe answer'),
@@ -48,6 +45,7 @@ async function setup(options: { plan?: Plan; cost?: number | null; flagged?: str
     localMode: false,
     idempotencySecret: 'test-only-fingerprint-key'.repeat(2),
     commercial: {
+      costGuardSwitches: { assertAllowed: async () => {} },
       calls,
       ...(options.cost !== null ? {
         callCost: { model: 'gpt-6.2-sol', inputMicroyenPerByte: 1, outputMicroyenPerToken: 1, overheadMicroyen: options.cost ?? 0 },
@@ -64,29 +62,19 @@ async function setup(options: { plan?: Plan; cost?: number | null; flagged?: str
         isBlocked: async () => false,
         report: async () => {},
       },
-      conversations: {
-        load: async (owner, id) => saved.get(`${owner}:${id}`),
-        save: async (owner, id, conversation, _revision, guard) => {
-          if (guard && !await calls.isActive(guard.subject, guard.callId, guard.fingerprint, now(), guard.requestId)) {
-            throw new Error('Call no longer active');
-          }
-          saved.set(`${owner}:${id}`, conversation);
-        },
-      },
     },
   };
   const api = createChatApi(dependencies);
   const start = (value = settings, user = subject) => api.handle(request('/v1/calls', { callId, ...value }, user));
   const generate = (value = turn, user = subject) => api.handle(request(`/v1/calls/${callId}/turns`, value, user));
-  return { api, calls, provider, saved, start, generate, dependencies, setPlan: (value: Plan) => { plan = value; } };
+  return { api, calls, provider, start, generate, dependencies, setPlan: (value: Plan) => { plan = value; } };
 }
 
 describe('通話テキスト API', () => {
   it('通話ターンの履歴をチャット会話として保存しない', async () => {
-    const { saved, start, generate } = await setup();
+    const { start, generate } = await setup();
     expect((await start()).statusCode).toBe(201);
     expect((await generate()).statusCode).toBe(200);
-    expect(saved.size).toBe(0);
   });
 
   it('通話の診断では本文や識別子を含めず処理時間だけを記録する', async () => {
@@ -150,57 +138,44 @@ describe('通話テキスト API', () => {
 
   it('通話はチャット履歴を読み込まず、利用権確認後に生成する', async () => {
     const { dependencies, provider } = await setup();
-    const load = vi.fn(async () => undefined);
     const callPlan = vi.fn(async (): Promise<Plan> => 'premium');
     const api = createChatApi({
       ...dependencies,
       commercial: {
         ...dependencies.commercial,
         callPlan,
-        conversations: { ...dependencies.commercial.conversations, load },
       },
     });
     expect((await api.handle(request('/v1/calls', { callId, ...settings }))).statusCode).toBe(201);
     callPlan.mockClear();
     expect((await api.handle(request(`/v1/calls/${callId}/turns`, turn))).statusCode).toBe(200);
-    expect(load).not.toHaveBeenCalled();
     expect(callPlan).toHaveBeenCalledTimes(2);
     expect(provider.generate).toHaveBeenCalledOnce();
   });
 
-  it.each(['load', 'plan'] as const)('通話の%s取得に失敗した場合はモデルを呼ばない', async (failure) => {
+  it('通話の利用権取得に失敗した場合はモデルを呼ばない', async () => {
     const { dependencies, provider } = await setup();
     let fail = false;
     const callPlan = async (): Promise<Plan> => {
-      if (fail && failure === 'plan') throw new Error('test failure');
+      if (fail) throw new Error('test failure');
       return 'premium';
-    };
-    const load = async () => {
-      if (failure === 'load') throw new Error('test failure');
-      return undefined;
     };
     const api = createChatApi({
       ...dependencies,
       commercial: {
         ...dependencies.commercial,
         callPlan,
-        conversations: { ...dependencies.commercial.conversations, load },
       },
     });
     expect((await api.handle(request('/v1/calls', { callId, ...settings }))).statusCode).toBe(201);
     fail = true;
     const response = await api.handle(request(`/v1/calls/${callId}/turns`, turn));
-    if (failure === 'load') {
-      expect(response.statusCode).toBe(200);
-      expect(provider.generate).toHaveBeenCalledOnce();
-    } else {
-      expect(response.statusCode).not.toBe(200);
-      expect(provider.generate).not.toHaveBeenCalled();
-    }
+    expect(response.statusCode).not.toBe(200);
+    expect(provider.generate).not.toHaveBeenCalled();
   });
 
   it('生成後の利用権と通話状態を並行確認し、確認中に終了した通話の応答を返さない', async () => {
-    const { dependencies, calls, saved } = await setup();
+    const { dependencies, calls } = await setup();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const callPlan = vi.fn(async (): Promise<Plan> => {
@@ -230,11 +205,10 @@ describe('通話テキスト API', () => {
       release();
     }
     expect((await pending).statusCode).toBe(403);
-    expect(saved.size).toBe(0);
   });
 
   it.each(['daily', 'business'] as const)('%s は通話高モデルと端末内の一時履歴を使用する', async (mode) => {
-    const { start, generate, provider, saved } = await setup();
+    const { start, generate, provider } = await setup();
     expect((await start({ ...settings, conversationMode: mode })).statusCode).toBe(201);
     const response = await generate({
       ...turn,
@@ -252,7 +226,6 @@ describe('通話テキスト API', () => {
       'Earlier assistant reply',
       'Hello',
     ]);
-    expect(saved.size).toBe(0);
   });
 
   it('認可・校正・所有者・通話設定を検証する', async () => {
@@ -341,10 +314,9 @@ describe('通話テキスト API', () => {
   });
 
   it('出力検査で拒否された応答は保存・配信しない', async () => {
-    const { start, generate, saved } = await setup({ flagged: 'Safe answer' });
+    const { start, generate } = await setup({ flagged: 'Safe answer' });
     await start();
     expect((await generate()).statusCode).toBe(422);
-    expect(saved.size).toBe(0);
   });
 
   it('キャンセル済みターンと終了済み通話は生成を開始しない', async () => {
@@ -357,7 +329,7 @@ describe('通話テキスト API', () => {
   });
 
   it('生成中のキャンセルは回答の保存と配信を拒否し、再送もしない', async () => {
-    const { api, start, generate, provider, saved } = await setup();
+    const { api, start, generate, provider } = await setup();
     let resume: (value: string) => void = () => {};
     let started: () => void = () => {};
     const generating = new Promise<void>((resolve) => { started = resolve; });
@@ -371,12 +343,11 @@ describe('通話テキスト API', () => {
     expect((await api.handle(request(`/v1/calls/${callId}/turns/${requestId}/cancel`, {}))).statusCode).toBe(204);
     resume('Safe answer');
     expect((await pending).statusCode).toBe(403);
-    expect(saved.size).toBe(0);
     expect(provider.generate).toHaveBeenCalledTimes(1);
   });
 
   it('生成中に通話が終了した場合は回答を保存・配信しない', async () => {
-    const { api, start, generate, provider, saved } = await setup();
+    const { api, start, generate, provider } = await setup();
     let resume: (value: string) => void = () => {};
     let started: () => void = () => {};
     const generating = new Promise<void>((resolve) => { started = resolve; });
@@ -390,16 +361,14 @@ describe('通話テキスト API', () => {
     expect((await api.handle(request(`/v1/calls/${callId}/end`, {}))).statusCode).toBe(204);
     resume('Safe answer');
     expect((await pending).statusCode).toBe(403);
-    expect(saved.size).toBe(0);
   });
 
   it('同じターンの再送で二重に生成・保存しない', async () => {
-    const { start, generate, provider, saved } = await setup();
+    const { start, generate, provider } = await setup();
     await start();
     expect((await generate()).statusCode).toBe(200);
     expect((await generate()).statusCode).toBe(409);
     expect(provider.generate).toHaveBeenCalledTimes(1);
-    expect(saved.size).toBe(0);
   });
 
   it('月額推定原価が上限を超えると外部 AI を呼ばず、既存チャットは止めない', async () => {

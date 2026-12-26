@@ -4,7 +4,7 @@ import 'package:halolang/features/calling/data/android_voice_assets.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('com.halolang/voice_assets');
+  const channel = MethodChannel('app.halolang.mobile/voice_assets');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 

@@ -16,9 +16,6 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         home: TermsContent(
           notice: 'notice',
-          adultConfirmationLabel: 'adult',
-          isAdultConfirmed: false,
-          onAdultConfirmationChanged: (_) {},
           readOnly: true,
           terms: List.filled(80, 'terms').join('\n'),
           privacy: 'privacy end',
@@ -38,26 +35,17 @@ void main() {
     expect(find.byType(FilledButton), findsNothing);
   });
 
-  testWidgets('18歳以上を確認するまで同意できない', (tester) async {
-    var isAdultConfirmed = false;
+  testWidgets('規約への同意画面に年齢確認を重複表示しない', (tester) async {
     var agreementAccepted = false;
 
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: StatefulBuilder(
-          builder: (context, setState) => Scaffold(
-            body: TermsContent(
-              notice: 'Draft',
-              adultConfirmationLabel: AppLocalizations.of(
-                context,
-              ).termsAdultConfirmation,
-              isAdultConfirmed: isAdultConfirmed,
-              onAdultConfirmationChanged: (value) =>
-                  setState(() => isAdultConfirmed = value),
-              onAgree: () => agreementAccepted = true,
-            ),
+        home: Scaffold(
+          body: TermsContent(
+            notice: 'Draft',
+            onAgree: () => agreementAccepted = true,
           ),
         ),
       ),
@@ -67,12 +55,8 @@ void main() {
       FilledButton,
       AppLocalizations.of(tester.element(find.byType(TermsContent))).mockAgree,
     );
-    expect(tester.widget<FilledButton>(agreeButton).onPressed, isNull);
-
-    await tester.tap(find.byType(CheckboxListTile));
-    await tester.pump();
-
     expect(tester.widget<FilledButton>(agreeButton).onPressed, isNotNull);
+    expect(find.byType(CheckboxListTile), findsNothing);
     await tester.tap(agreeButton);
     expect(agreementAccepted, isTrue);
   });

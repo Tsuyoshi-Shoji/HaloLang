@@ -1,4 +1,4 @@
-const currentLegalVersion = 'development-5';
+const currentLegalVersion = 'development-7';
 
 // 公開窓口・公開先が確定し、全言語の文面が正式承認されるまで未設定とする。
 const String? approvedLegalVersion = null;

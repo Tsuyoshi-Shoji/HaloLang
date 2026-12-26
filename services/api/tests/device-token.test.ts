@@ -1,11 +1,12 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { createDeviceApi } from '../src/handlers/device-api.js';
 import {
   DEVICE_TOKEN_TTL_SECONDS,
   issueDeviceToken,
   verifyDeviceToken,
 } from '../src/security/device-token.js';
-import { TEST_DEVICE_TOKEN_SECRET as secret } from './support/device-auth.js';
+import { TEST_DEVICE_TOKEN_SECRET as secret, testDeviceAuth } from './support/device-auth.js';
 
 const now = 1_900_000_000;
 const deviceId = randomUUID();
@@ -58,5 +59,16 @@ describe('端末アクセストークン', () => {
   it('短すぎる署名鍵と UUID v4 以外の端末 ID では発行しない', () => {
     expect(() => issueDeviceToken('short', deviceId, 'ios', now)).toThrow(expect.objectContaining({ statusCode: 503 }));
     expect(() => issueDeviceToken(secret, 'device-1', 'ios', now)).toThrow(expect.objectContaining({ statusCode: 400 }));
+  });
+
+  it('認証境界は署名済み端末種別を返し、不正トークンを拒否する', () => {
+    const api = createDeviceApi(testDeviceAuth(), async () => {});
+    const { accessToken, expiresAt } = issueDeviceToken(secret, deviceId, 'android');
+    expect(api.authenticateDevice(`Bearer ${accessToken}`)).toEqual({
+      deviceId, platform: 'android', expiresAt,
+    });
+    expect(api.authenticateDevice(undefined)).toBeUndefined();
+    expect(() => api.authenticateDevice('Bearer invalid'))
+      .toThrow(expect.objectContaining({ statusCode: 401 }));
   });
 });

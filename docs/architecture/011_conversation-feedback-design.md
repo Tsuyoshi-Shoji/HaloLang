@@ -1,7 +1,5 @@
 # 会話フィードバック設計
 
-> **移行中**：通話方式と会話テキストの保存は [015](./015_system-architecture.md) に変更された。本書の通話用収集・保持・生成および端末内チャット履歴に関する記述は旧方針を含み、新方式に合わせて改訂するまで実装・公開の根拠にしない。
-
 ## 1. 目的と位置づけ
 
 会話を楽しむ体験を主軸に保ちながら、利用者が会話中に使った言語表現の傾向を振り返れるようにする。語学力の判定や学習課題ではなく、個々の会話で観察できた特徴と、次に試せる簡単なヒントを提供する。
@@ -42,9 +40,11 @@
 
 ## 4. 表示・アクセス・削除
 
-結果画面は **SCR-100**（`/feedback/:resultId`）とし、5軸のレーダーチャート、軸ごとの点数または「判定材料なし」、1〜2個の短い振り返りを表示する。欠けた軸を0点として埋めず、チャートを描けない場合は軸別の一覧を表示する。総合点や順位は出さず、今回の会話に限ることと AI による参考情報であることを明記する。
+結果画面は **SCR-100**（`/feedback/:resultId`）とし、5軸のレーダーチャート、軸ごとの点数または「判定材料なし」、軸別の短い評価理由と根拠発話番号、今回見られた強み、次に試す具体的な行動を表示する。欠けた軸を0点として埋めず、チャートを描けない場合は軸別の一覧を表示する。総合点や順位は出さず、今回の会話に限ることと AI による参考情報であることを明記する。
 
-- 「弱い」「できていない」と断定せず、短い次のヒントを示す。会話本文の引用、個人情報やセンシティブな話題の再掲を含めない。
+- 根拠は発話番号で示し、会話本文を引用・再掲しない。軸別の理由は点数の根拠とし、軸ごとの証拠が不足する場合は点数を `null`、根拠番号を空配列にする。
+- 「弱い」「できていない」と断定せず、今回の発話に基づく短い強みと次の行動を示す。固定ヒントは学習記録の内部分類用に残し、利用者向けの新規結果では個別化した次の行動を優先する。
+- 日次通話集約の根拠番号には通話番号と発話番号を付け、どの通話に由来する根拠か区別する。
 - チャット一覧 SCR-050 の「すべて」に、チャット・通話双方の結果を表示する。選択して再閲覧し、結果画面の削除操作で個別に削除できる。
 - チャットから生成した結果、およびそのチャットから開始した通話の結果は元の会話を削除すると一緒に削除する。単独通話の結果も一覧から削除できる。全履歴削除ではすべて削除する。
 - 通話終了後に結果を開いた場合、閉じると終了済み通話を再開せず、通話を始めた画面へ戻る。結果の保存失敗は成功扱いにしない。
@@ -52,52 +52,73 @@
 
 ## 5. 生成 API とプライバシー
 
-`POST /v1/feedback` は匿名端末 ID に基づく短期 API token を検証する。アプリ真正性確認の provider / header は iOS / Android の PoC 後に定義する。`feedback:generate` スコープは生成操作の範囲を示すだけで、プラン・利用枠を保証しない。
+フィードバック生成 API は匿名端末 token で認証し、利用権と利用枠をサーバー側で確認する。会話 ID、通話 ID、利用者 ID、表示言語、プロフィール、AI 側の発話は要求に含めない。サーバーは入力の一時処理と AI 呼び出しだけを行い、会話本文・評価入力・生成結果を永続保存しない。結果の保存・検索・削除はすべて端末内の会話 DB で行う。
+
+| 用途 | API | 要求の追加項目 |
+|---|---|---|
+| 個別チャット | `POST /v1/feedback/generate` | なし |
+| 日次チャット | `POST /v1/feedback/daily/chat` | `date` |
+| 日次通話 | `POST /v1/feedback/daily/call` | `date` |
+
+共通要求は次のとおり。`confirmation` は通常チャットが `GENERATE_FEEDBACK`、日次チャットが `GENERATE_DAILY_FEEDBACK`、日次通話が `CALL_FEEDBACK`。日次の `date` は `YYYY-MM-DD` 形式とする。
 
 ```json
 {
-  "requestId": "UUID",
-  "learningLanguage": "en",
-  "displayLanguage": "ja",
-  "utterances": ["Hello, how are you?", "I went to the park.", "I enjoyed the warm weather."]
+  "confirmation": "GENERATE_FEEDBACK",
+  "language": "en",
+  "mode": "daily",
+  "messages": [
+    "I went to the park.",
+    "I enjoyed the warm weather.",
+    "We walked beside the river and watched the boats."
+  ]
 }
 ```
 
-- 入力は今回の利用者発話のみとし、利用者名、プロフィール画像、UID、会話 ID、音声、AI 発話、任意のシステムプロンプトを送らない。言語は許可済み値を検証し、表示言語と学習対象言語を区別する。
-- サーバーも件数・総文字数・材料不足を検証し、認証、利用権、利用枠、濫用制限とモデレーションを確認する。形式・安全性を検証できない応答は表示・保存しない。
-- `requestId` は一時セッション内の生成試行を識別し、再送は重複生成しない。同一セッション内の冪等記録は初期値として24時間保持し、入力の照合にはサーバー秘密鍵による HMAC を使う。応答本文はサーバーに再配信用として保存しない。セッション再発行後の照合と精算は別途検証する。応答喪失後の再生成は新しい `requestId` を使う利用者の明示操作とし、利用量の扱いを生成前に説明する。
-- 無効な入力、材料不足、認証・利用権・上限・通信・モデル障害を区別する。入力や結果をエラー詳細、ログ、分析、クラッシュレポートに出さない。
-- 通信と外部 AI 呼び出しは自社バックエンド経由とし、入力・出力に[AI 安全性・通報設計](../security/ai-safety-design.md)のモデレーションを適用する。結果の引用・個人情報の混入も検査し、検出時は表示・保存しない。検査方式の実効性は公開前に検証する。
+- `language` は `ja` / `en` / `zh-Hans` / `ko`、`mode` は `daily` / `business` に限定する。入力は利用者発話だけとし、クライアントは端末内履歴から対象発話を選ぶ。
+- 発話は3〜120件、各4,000 Unicode code points 以下、合計12,000 code points 以下とし、Unicode 文字・数字が30未満の場合は材料不足として拒否する。最低件数・文字数はクライアントでも事前判定し、API が最終検証する。
+- Free プランでは生成しない。日次通話フィードバックは Premium のみ。端末単位の分間制限と日次生成枠もサーバーで強制する。
+- 入力・出力のモデレーションを行い、評価形式や安全性を検証できない応答は返さない。入力・結果・token をログ、エラー詳細、分析、クラッシュレポートに出さない。
 
-成功時は `200 OK` と次の形式を返す。各値は整数 `1`〜`5` または `null`、`suggestions` は最大2件の短い文章とし、全軸が `null` の場合は材料不足として扱う。結果 ID と元会話への関連は端末内で生成・保存する。
+サーバーは AI への入力を `{index, text}` の配列にし、理由と根拠配列を同じ0始まりの発話 index に対応させる。入力・出力のモデレーション後、スキーマ、各根拠番号の範囲・重複、点数と根拠件数の整合性を検証する。5点には少なくとも3件、4点には少なくとも2件の異なる根拠発話を必須とし、出力の検証に失敗した場合は応答を返さない。
+
+成功時は `200 OK` と次の形式を返す。各スコアは整数 `1`〜`5` または `null`、理由と根拠番号は5軸すべてに含める。`hints` は許可済みの識別子を最大2件、`createdAt` は UTC epoch milliseconds とする。全軸が `null` の応答は返さない。
 
 ```json
 {
-  "requestId": "UUID",
-  "scores": {
-    "vocabulary": 3,
-    "sentenceStructure": 3,
-    "clarity": 4,
-    "grammar": 3,
-    "naturalExpression": null
-  },
-  "summary": "今回の会話では、複数の表現が使われていました。",
-  "suggestions": ["次は理由を一言添えてみましょう。"],
-  "generatedAt": "2026-11-17T00:00:00Z"
+  "feedback": {
+    "scores": {
+      "vocabulary": 3,
+      "structure": 3,
+      "clarity": 4,
+      "grammar": 3,
+      "naturalness": null
+    },
+    "reasons": {
+      "vocabulary": "Uses several words relevant to the topic.",
+      "structure": "Connects ideas across the samples.",
+      "clarity": "Most messages communicate a clear idea.",
+      "grammar": "Sentence forms are generally consistent.",
+      "naturalness": "There is not enough evidence to assess this axis."
+    },
+    "evidenceMessageIndices": {
+      "vocabulary": [0, 1],
+      "structure": [1, 2],
+      "clarity": [0, 1],
+      "grammar": [0],
+      "naturalness": []
+    },
+    "strength": "You describe an experience with clear details.",
+    "strengthEvidenceMessageIndices": [0, 1],
+    "nextStep": "Try adding a reason when sharing an opinion.",
+    "nextStepEvidenceMessageIndices": [1],
+    "hints": ["addReason"],
+    "createdAt": 1797465600000
+  }
 }
 ```
 
-| HTTP / エラー | 意味と対応 |
-|---|---|
-| `400 VALIDATION_ERROR` / `413 PAYLOAD_TOO_LARGE` | 言語・形式・入力上限の不正。送信内容を確認 |
-| `422 INSUFFICIENT_EVIDENCE` | 材料不足。推測で結果を作らない |
-| `401 UNAUTHENTICATED` / `APP_INTEGRITY_FAILED` | API token またはアプリ真正性確認の失敗。必要に応じて資格情報を更新し、明示操作で再試行 |
-| `403 FEATURE_NOT_AVAILABLE` | サーバーが対象外と確認した場合。理由を表示 |
-| `409 GENERATION_IN_PROGRESS` / `REQUEST_ALREADY_PROCESSED` / `IDEMPOTENCY_CONFLICT` | 進行中・処理済み・同一 ID の異なる入力。重複生成せず、必要な再生成は明示操作 |
-| `429 RATE_LIMITED` / `QUOTA_EXCEEDED` | 短時間制限・利用枠。再試行可能時刻または更新時刻を案内 |
-| `503 SERVICE_UNAVAILABLE` | 通信・認可記録・モデル・安全確認の一時障害。結果を保存せず再試行を案内 |
-
-保存するのはローカルの結果 ID、元の会話形式・関連 ID、5軸の値、短い文章、生成日時のみとする。結果は会話に付属するデータとして会話 DB に保存し、バックアップ・端末間転送から除外する。関連会話と同じく最終更新から90日で削除する。会話本文・音声・逐語引用は結果に複製しない。外部 AI の保持・学習利用・処理地域を確認し、プライバシー表示に反映する。条件を確認できない場合は有効化しない。
+個別結果は会話 DB に、日次結果は同 DB の日付・種別単位に保存する。通話結果のセッション重複排除と日次集約も端末内で行う。結果は会話履歴と同じく最終更新から90日後に削除し、バックアップ・端末間転送に含めない。生成に失敗した場合、成功扱いにしたりサーバー保存済みとみなしたりせず、理由と明示的な再試行手段を案内する。
 
 ## 6. 実装・公開前の確認事項
 

@@ -25,6 +25,13 @@ class LocalProfileRepository implements ProfileRepository {
       case Success(value: final String value):
         try {
           final Object? decoded = jsonDecode(value);
+          if (decoded is Map<String, Object?> &&
+              decoded.containsKey('birthDate')) {
+            final cleaned = Map<String, Object?>.from(decoded)
+              ..remove('birthDate');
+            final saved = await _store.write(profileKey, jsonEncode(cleaned));
+            if (saved case Failure(:final kind)) return Failure(kind);
+          }
           if (decoded case {
             'schemaVersion': 1,
             'setupCompleted': true,
@@ -39,32 +46,18 @@ class LocalProfileRepository implements ProfileRepository {
                 .where((value) => value.name == modeCode)
                 .firstOrNull;
             final occupationValue = decoded['occupation'];
-            final birthDateValue = decoded['birthDate'];
             final occupation = Occupation.values
                 .where((value) => value.code == occupationValue)
                 .firstOrNull;
-            DateTime? birthDate;
-            if (birthDateValue is String &&
-                RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(birthDateValue)) {
-              birthDate = DateTime.tryParse(birthDateValue);
-              if (birthDate != null &&
-                  birthDate.toIso8601String().substring(0, 10) !=
-                      birthDateValue) {
-                birthDate = null;
-              }
-            }
             if (isValidDisplayName(displayName) &&
                 language != null &&
                 mode != null &&
-                (occupationValue == null || occupation != null) &&
-                (birthDateValue == null || birthDate != null) &&
-                isValidStoredBirthDate(birthDate)) {
+                (occupationValue == null || occupation != null)) {
               return Success((
                 displayName: displayName.trim(),
                 learningLanguage: language,
                 conversationMode: mode,
                 occupation: occupation,
-                birthDate: birthDate,
               ));
             }
           }
@@ -129,7 +122,6 @@ class LocalProfileRepository implements ProfileRepository {
         'learningLanguage': profile.learningLanguage.name,
         'conversationMode': profile.conversationMode.name,
         'occupation': ?profile.occupation?.code,
-        'birthDate': ?profile.birthDate?.toIso8601String().substring(0, 10),
         'photo': ?photo,
       }),
     );

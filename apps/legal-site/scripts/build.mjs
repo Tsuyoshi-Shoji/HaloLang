@@ -21,13 +21,7 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
-function isValidEmail(email) {
-  const emailPattern =
-    /^[A-Za-z0-9._%+-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
-  return emailPattern.test(email) && !email.toLowerCase().endsWith('.invalid');
-}
-
-function isValidDeletionUrl(value) {
+function isValidContactFormUrl(value) {
   try {
     const url = new URL(value);
     return (
@@ -42,10 +36,55 @@ function isValidDeletionUrl(value) {
   }
 }
 
-function subjectLink(email, subject) {
-  if (!email) return null;
-  const [localPart, domain] = email.split('@');
-  return `mailto:${encodeURIComponent(localPart)}@${domain}?subject=${encodeURIComponent(subject)}`;
+function isValidContactOrigin(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.username === '' && url.password === '' &&
+      url.pathname === '/' && url.search === '' && url.hash === '';
+  } catch {
+    return false;
+  }
+}
+
+function hasControlCharacter(value, maxCode) {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= maxCode || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function isValidPublicEmail(value) {
+  if (typeof value !== 'string' || value.length > 254 || hasControlCharacter(value, 0x20)) {
+    return false;
+  }
+  const [local, ...domainParts] = value.split('@');
+  if (!local || local.length > 64 || domainParts.length !== 1) return false;
+  const domain = domainParts[0];
+  return /^[A-Za-z0-9.!$'*+^_`{|}~-]+$/.test(local) &&
+    domain.length <= 253 &&
+    domain.split('.').length >= 2 &&
+    domain.split('.').every((label) =>
+      label.length > 0 && label.length <= 63 &&
+      /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(label),
+    );
+}
+
+function isValidOperatorName(value) {
+  return typeof value === 'string' && value.trim().length > 0 &&
+    value.trim().length <= 100 && !hasControlCharacter(value, 0x1f);
+}
+
+function operatorInformation(locale, operatorPublicName) {
+  return isValidOperatorName(operatorPublicName)
+    ? `${locale.operator}：${escapeHtml(operatorPublicName.trim())}`
+    : locale.operatorPending;
+}
+
+function publicEmailLink(locale, publicSupportEmail) {
+  if (!isValidPublicEmail(publicSupportEmail)) return '';
+  const email = escapeHtml(publicSupportEmail);
+  return `<p>${escapeHtml(locale.supportEmailLabel)}: <a href="mailto:${email}">${email}</a></p>`;
 }
 
 function linkList(locale, page) {
@@ -70,12 +109,20 @@ function languageLinks(page) {
   return `<nav aria-label="Language"><ul class="language-list">${localeOrder
     .map(
       (code) =>
-        `<li><a href="${prefix}${code}/${page === 'home' ? 'index.html' : `${page}/index.html`}">${escapeHtml(locales[code].name)}</a></li>`,
+        `<li><a href="${prefix}${code}/${page === 'home' ? 'index.html' : `${page === 'contact' && code !== 'ja' ? 'support' : page}/index.html`}">${escapeHtml(locales[code].name)}</a></li>`,
     )
     .join('')}</ul></nav>`;
 }
 
-function renderDocumentPage({ locale, localeCode, page, title, content, preview }) {
+function renderDocumentPage({
+  locale,
+  localeCode,
+  page,
+  title,
+  content,
+  preview,
+  operatorPublicName,
+}) {
   const depth = page === 'home' ? '../' : '../../';
   const links = linkList(locale, page);
   const languageMenu = languageLinks(page);
@@ -106,13 +153,13 @@ function renderDocumentPage({ locale, localeCode, page, title, content, preview 
       ${languageMenu}
     </section>
   </main>
-  <footer><div class="shell"><p>${escapeHtml(locale.operator)}</p></div></footer>
+  <footer><div class="shell"><p>${operatorInformation(locale, operatorPublicName)}</p></div></footer>
 </body>
 </html>
 `;
 }
 
-function renderRootPage({ preview }) {
+function renderRootPage({ preview, operatorPublicName }) {
   const draftNotice = preview
     ? `<aside class="notice" role="status">Development preview. Draft documents only; do not submit this site to an app store.</aside>`
     : '';
@@ -127,7 +174,7 @@ function renderRootPage({ preview }) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="HaloLang terms, privacy, account deletion, and support">
+  <meta name="description" content="HaloLang terms, privacy, data deletion, and contact">
   <title>HaloLang public information</title>
   <link rel="stylesheet" href="./site.css">
 </head>
@@ -138,7 +185,7 @@ function renderRootPage({ preview }) {
     <h1>HaloLang public information</h1>
     <ul class="language-list">${languageItems}</ul>
   </main>
-  <footer><div class="shell"><p>Operator details: legal review pending</p></div></footer>
+  <footer><div class="shell"><p>${operatorInformation(locales.en, operatorPublicName)}</p></div></footer>
 </body>
 </html>
 `;
@@ -152,22 +199,40 @@ function legalContent(text) {
   return `<article class="card"><pre class="legal-text">${escapeHtml(text)}</pre></article>`;
 }
 
-function deletionContent(locale, deletionUrl) {
-  const request = deletionUrl
-    ? `<p><a class="button-link" href="${escapeHtml(deletionUrl)}" rel="noopener noreferrer">${escapeHtml(locale.deletionLink)}</a></p>`
-    : `<p class="notice">${escapeHtml(locale.deletionPortalMissing)}</p>`;
-  return `<p>${escapeHtml(locale.deletionIntro)}</p>
-    <section class="card"><h2>${escapeHtml(locale.inAppTitle)}</h2><p>${escapeHtml(locale.inAppText)}</p></section>
-    <section class="card"><h2>${escapeHtml(locale.externalDeleteTitle)}</h2><p>${escapeHtml(locale.externalDeleteText)}</p>${request}</section>
-    <section class="card"><h2>${escapeHtml(locale.deletionScope)}</h2><p>${escapeHtml(locale.deletionScopeText)}</p><p>${escapeHtml(locale.deletionCheck)}</p></section>`;
+function deletionContent(locale, formUrl, publicSupportEmail) {
+  return `<p>${escapeHtml(locale.dataIntro)}</p>
+    <section class="card"><p>${escapeHtml(locale.dataLocal)}</p><p>${escapeHtml(locale.dataServer)}</p>
+    <p><a class="button-link" href="${escapeHtml(formUrl)}">${escapeHtml(locale.dataForm)}</a></p>
+    ${publicEmailLink(locale, publicSupportEmail)}
+    <p>${escapeHtml(locale.dataSubscription)}</p></section>`;
 }
 
-function supportContent(locale, email) {
-  const supportHref = subjectLink(email, locale.emailSubjectSupport);
-  const contact = supportHref
-    ? `<p><a class="button-link" href="${escapeHtml(supportHref)}">${escapeHtml(locale.supportCta)}</a></p>`
-    : `<p class="notice">${escapeHtml(locale.emailUnconfigured)}</p>`;
-  return `<p>${escapeHtml(locale.supportIntro)}</p>${contact}<p>${escapeHtml(locale.operator)}</p>`;
+function supportContent(formUrl, locale, publicSupportEmail) {
+  return `<p>問い合わせフォーム・案内・返信は日本語のみです。 / The form and replies are in Japanese only.</p>
+    <p><a class="button-link" href="${escapeHtml(formUrl)}">問い合わせフォーム / Contact form</a></p>
+    ${publicEmailLink(locale, publicSupportEmail)}`;
+}
+
+function contactContent(origin, locale, publicSupportEmail) {
+  return `<p>フォーム・案内・返信は日本語のみです。会話履歴、音声、購入証明や端末情報は自動送信しません。</p>
+    <p>個人情報の請求はコードなしでも受け付けます。端末のサーバー記録の照合には、アプリで発行したコードと発行元端末からの確認が必要です。コードなしで受付後に照合が必要になった場合は、コード付きで新たに送信してください。</p>
+    <p>${escapeHtml(locale.contactDisclosure)}</p>
+    ${publicEmailLink(locale, publicSupportEmail)}
+    <form id="contact-form" data-api-origin="${escapeHtml(origin)}"><fieldset>
+      <label>区分 <select name="category" required>
+        <option value="">選択してください</option>
+        <option value="bug">不具合</option><option value="subscription">購入・解約</option>
+        <option value="ai_response">AI 応答の報告</option><option value="content_error">職業別コンテンツの誤り</option>
+        <option value="privacy_request">個人情報に関する請求</option>
+        <option value="seller_disclosure">運営者情報の開示請求</option><option value="other">その他</option>
+      </select></label>
+      <label>問い合わせ本文 <textarea name="message" maxlength="2000" required></textarea></label>
+      <label>返信先メールアドレス <input name="replyTo" type="email" maxlength="254"></label>
+      <label>請求コード（任意） <input name="requestCode" pattern="[A-Za-z0-9_-]{43}" autocomplete="off" disabled></label>
+      <button type="submit">送信</button>
+    </fieldset></form>
+    <p id="contact-status" role="status" aria-live="polite"></p>
+    <script src="../../contact-form.js" defer></script>`;
 }
 
 function validateProduction({
@@ -175,8 +240,10 @@ function validateProduction({
   legalVersionSource,
   currentVersion,
   approvedVersion,
-  supportEmail,
-  accountDeletionUrl,
+  contactFormUrl,
+  contactApiOrigin,
+  publicSupportEmail,
+  operatorPublicName,
 }) {
   if (!approvedVersion || approvedVersion.startsWith('development-')) {
     throw new Error('Production build requires an approved legal version.');
@@ -188,11 +255,11 @@ function validateProduction({
   if (!approvalMatch || approvalMatch[2] !== approvedVersion) {
     throw new Error('The app release gate must approve the same legal version before site deployment.');
   }
-  if (!isValidEmail(supportEmail)) {
-    throw new Error('A valid public SUPPORT_EMAIL is required for production.');
+  if (!isValidContactFormUrl(contactFormUrl)) {
+    throw new Error('A valid HTTPS CONTACT_FORM_URL without query or fragment is required for production.');
   }
-  if (!isValidDeletionUrl(accountDeletionUrl)) {
-    throw new Error('A valid HTTPS ACCOUNT_DELETION_URL without query or fragment is required for production.');
+  if (!isValidContactOrigin(contactApiOrigin)) {
+    throw new Error('A valid HTTPS CONTACT_API_ORIGIN is required for production.');
   }
   for (const [file, text] of legalTexts) {
     if (!text.includes(approvedVersion)) {
@@ -205,13 +272,21 @@ function validateProduction({
       throw new Error(`${file} still contains an unresolved publication detail.`);
     }
   }
+  if (!isValidPublicEmail(publicSupportEmail)) {
+    throw new Error('A valid public PUBLIC_SUPPORT_EMAIL is required for production.');
+  }
+  if (!isValidOperatorName(operatorPublicName)) {
+    throw new Error('A public OPERATOR_PUBLIC_NAME is required for production.');
+  }
 }
 
 export async function buildSite({
   outputDirectory,
   mode = 'preview',
-  supportEmail = '',
-  accountDeletionUrl = '',
+  contactFormUrl = '',
+  contactApiOrigin = '',
+  publicSupportEmail = '',
+  operatorPublicName = '',
   approvedLegalVersion = '',
   rootDirectory = repositoryRoot,
 } = {}) {
@@ -243,8 +318,17 @@ export async function buildSite({
     }
   }
 
-  if (accountDeletionUrl && !isValidDeletionUrl(accountDeletionUrl)) {
-    throw new Error('ACCOUNT_DELETION_URL must be an HTTPS URL without query or fragment.');
+  if (contactFormUrl && !isValidContactFormUrl(contactFormUrl)) {
+    throw new Error('CONTACT_FORM_URL must be an HTTPS URL without query or fragment.');
+  }
+  if (contactApiOrigin && !isValidContactOrigin(contactApiOrigin)) {
+    throw new Error('CONTACT_API_ORIGIN must be an HTTPS origin.');
+  }
+  if (publicSupportEmail && !isValidPublicEmail(publicSupportEmail)) {
+    throw new Error('PUBLIC_SUPPORT_EMAIL must be a valid public email address.');
+  }
+  if (operatorPublicName && !isValidOperatorName(operatorPublicName)) {
+    throw new Error('OPERATOR_PUBLIC_NAME must be a valid public operator name.');
   }
   if (mode === 'production') {
     validateProduction({
@@ -252,19 +336,29 @@ export async function buildSite({
       legalVersionSource,
       currentVersion,
       approvedVersion: approvedLegalVersion,
-      supportEmail,
-      accountDeletionUrl,
+      contactFormUrl,
+      contactApiOrigin,
+      publicSupportEmail,
+      operatorPublicName,
     });
   }
-  const publicEmail = isValidEmail(supportEmail) ? supportEmail : '';
   const preview = mode === 'preview';
   const legalByKey = new Map(legalTexts);
 
   await mkdir(output, { recursive: true });
-  await writeFile(join(output, 'index.html'), renderRootPage({ preview }), 'utf8');
+  await writeFile(
+    join(output, 'index.html'),
+    renderRootPage({ preview, operatorPublicName }),
+    'utf8',
+  );
   await writeFile(
     join(output, 'site.css'),
     await readFile(join(rootDirectory, 'apps/legal-site/site.css'), 'utf8'),
+    'utf8',
+  );
+  await writeFile(
+    join(output, 'contact-form.js'),
+    await readFile(join(rootDirectory, 'apps/legal-site/contact-form.js'), 'utf8'),
     'utf8',
   );
 
@@ -281,20 +375,47 @@ export async function buildSite({
       ],
       ['terms', locale.terms, legalContent(legalByKey.get(`terms_${localeCode}.txt`))],
       ['commerce', locale.commerce, legalContent(legalByKey.get(`commerce_${localeCode}.txt`))],
-      ['deletion', locale.deletion, deletionContent(locale, accountDeletionUrl)],
-      ['support', locale.support, supportContent(locale, publicEmail)],
+      [
+        'deletion',
+        locale.deletion,
+        deletionContent(
+          locale,
+          contactFormUrl || '../../ja/contact/index.html',
+          publicSupportEmail,
+        ),
+      ],
+      [
+        'support',
+        locale.support,
+        supportContent(
+          contactFormUrl || '../../ja/contact/index.html',
+          locale,
+          publicSupportEmail,
+        ),
+      ],
+      ...(localeCode === 'ja'
+        ? [['contact', 'お問い合わせ', contactContent(contactApiOrigin, locale, publicSupportEmail)]]
+        : []),
     ];
     for (const [page, title, content] of pages) {
       const directory = page === 'home' ? base : join(base, page);
       await mkdir(directory, { recursive: true });
       await writeFile(
         join(directory, 'index.html'),
-        renderDocumentPage({ locale, localeCode, page, title, content, preview }),
+        renderDocumentPage({
+          locale,
+          localeCode,
+          page,
+          title,
+          content,
+          preview,
+          operatorPublicName,
+        }),
         'utf8',
       );
     }
   }
-  return { outputDirectory: output, pages: 1 + localeOrder.length * 7 };
+  return { outputDirectory: output, pages: 2 + localeOrder.length * 7 };
 }
 
 function readArguments(args) {
@@ -315,8 +436,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     const result = await buildSite({
       ...readArguments(process.argv.slice(2)),
-      supportEmail: process.env.SUPPORT_EMAIL ?? '',
-      accountDeletionUrl: process.env.ACCOUNT_DELETION_URL ?? '',
+      contactFormUrl: process.env.CONTACT_FORM_URL ?? '',
+      contactApiOrigin: process.env.CONTACT_API_ORIGIN ?? '',
+      publicSupportEmail: process.env.PUBLIC_SUPPORT_EMAIL ?? '',
+      operatorPublicName: process.env.OPERATOR_PUBLIC_NAME ?? '',
       approvedLegalVersion: process.env.APPROVED_LEGAL_VERSION ?? '',
     });
     console.log(`Built ${result.pages} HaloLang legal-site pages in ${result.outputDirectory}`);

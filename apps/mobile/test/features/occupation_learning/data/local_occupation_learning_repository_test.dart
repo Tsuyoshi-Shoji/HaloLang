@@ -17,7 +17,7 @@ void main() {
 
   setUp(() {
     database = AppDatabase(NativeDatabase.memory());
-    repository = LocalOccupationLearningRepository(database);
+    repository = LocalOccupationLearningRepository(database, clock: () => now);
   });
 
   tearDown(() => database.close());
@@ -77,8 +77,8 @@ void main() {
     expect(await repository.fetchRecords(), isEmpty);
   });
 
-  test('最終利用から1年を超えた学習記録だけを自動削除する', () async {
-    const retention = Duration(days: 365);
+  test('最終利用から180日に達した学習記録だけを自動削除する', () async {
+    const retention = Duration(days: 180);
     await repository.saveRecord(
       record(LearningLanguage.en, occupations.first, now.subtract(retention)),
     );
@@ -89,12 +89,19 @@ void main() {
         now.subtract(retention + const Duration(milliseconds: 1)),
       ),
     );
+    await repository.saveRecord(
+      record(
+        LearningLanguage.zh,
+        occupations.first,
+        now.subtract(retention - const Duration(milliseconds: 1)),
+      ),
+    );
 
     await repository.deleteExpired(now);
 
     expect(
       (await repository.fetchRecords()).single.learningLanguage,
-      LearningLanguage.en,
+      LearningLanguage.zh,
     );
   });
 
@@ -103,5 +110,52 @@ void main() {
       repository.fetchScenes(occupations.first),
       throwsA(OccupationLearningFailure.unavailable),
     );
+  });
+
+  test('場面の応答後にNFKC一致した語彙とヒントを端末内へ追記する', () async {
+    final occupation = occupations.first;
+    final scene = OccupationScene(
+      sceneId: 'first_visit',
+      display: const {
+        SceneDisplayLanguage.ja: SceneDisplay(
+          title: '初回訪問',
+          counterpart: '顧客',
+          goal: '提案',
+        ),
+      },
+      vocabulary: [
+        ScenarioVocabulary(
+          id: '${occupation.code}.quotation',
+          terms: const {
+            LearningLanguage.ja: '見積もり',
+            LearningLanguage.en: 'quotation',
+            LearningLanguage.zh: '报价',
+            LearningLanguage.ko: '견적',
+          },
+        ),
+      ],
+    );
+    final catalog = OccupationSceneCatalog(
+      occupation: occupation,
+      scenes: [scene],
+    );
+
+    await repository.recordScenarioTurn(
+      learningLanguage: LearningLanguage.en,
+      catalog: catalog,
+      scene: scene,
+      userText: 'ＱＵＯＴＡＴＩＯＮ please.',
+    );
+    await repository.recordFeedbackHints(
+      learningLanguage: LearningLanguage.en,
+      occupation: occupation,
+      hints: [FeedbackHint.addReason],
+    );
+
+    final record = (await repository.fetchRecords()).single;
+    expect(record.practicedSceneIds, {'first_visit'});
+    expect(record.presentedVocabularyIds, {'${occupation.code}.quotation'});
+    expect(record.usedVocabularyIds, {'${occupation.code}.quotation'});
+    expect(record.hintCounts, {FeedbackHint.addReason: 1});
   });
 }

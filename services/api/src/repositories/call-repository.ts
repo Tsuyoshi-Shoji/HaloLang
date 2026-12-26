@@ -10,6 +10,7 @@ export const callKey = (owner: string) => ({ pk: `SESSION#${owner}`, sk: 'VOICE_
 const startKey = (owner: string, callId: string) => ({ pk: `SESSION#${owner}`, sk: `VOICE_START#${callId}` });
 export const cancelKey = (owner: string, callId: string, requestId: string) =>
   ({ pk: `SESSION#${owner}`, sk: `VOICE_CANCEL#${callId}#${requestId}` });
+export const callRetentionGateKey = { pk: 'COST_GUARD#CALL_RETENTION_GATE', sk: 'STATE' } as const;
 
 export interface CallRepository {
   start(subject: string, callId: string, fingerprint: string, now: number): Promise<number>;
@@ -82,6 +83,7 @@ export class MemoryCallRepository implements CallRepository {
 export class DynamoCallRepository implements CallRepository {
   constructor(
     private readonly table: string,
+    private readonly retentionGateTable?: string,
     private readonly client = DynamoDBDocumentClient.from(new DynamoDBClient({})),
   ) {}
 
@@ -96,6 +98,13 @@ export class DynamoCallRepository implements CallRepository {
     try {
       await this.client.send(new TransactWriteCommand({ TransactItems: [
         { ConditionCheck: { TableName: this.table, Key: guardKey(subject), ConditionExpression: 'attribute_not_exists(pk)' } },
+        ...(this.retentionGateTable ? [{
+          ConditionCheck: {
+            TableName: this.retentionGateTable,
+            Key: callRetentionGateKey,
+            ConditionExpression: 'attribute_not_exists(pk)',
+          },
+        }] : []),
         { Put: {
           TableName: this.table, Item: { ...startKey(owner, callId), fingerprint, ttlAt: now + markerSeconds },
           ConditionExpression: 'attribute_not_exists(pk) OR ttlAt <= :now', ExpressionAttributeValues: { ':now': now },
@@ -110,7 +119,11 @@ export class DynamoCallRepository implements CallRepository {
     } catch (error) {
       if (!(error instanceof TransactionCanceledException)) throw error;
       if (error.CancellationReasons?.[0]?.Code === 'ConditionalCheckFailed') throw errors.notAvailable();
-      if (error.CancellationReasons?.[1]?.Code === 'ConditionalCheckFailed') {
+      if (this.retentionGateTable && error.CancellationReasons?.[1]?.Code === 'ConditionalCheckFailed') {
+        throw errors.notAvailable();
+      }
+      const startConditionIndex = this.retentionGateTable ? 2 : 1;
+      if (error.CancellationReasons?.[startConditionIndex]?.Code === 'ConditionalCheckFailed') {
         const [marker, active] = await Promise.all([this.get(startKey(owner, callId)), this.get(callKey(owner))]);
         if (!marker || typeof marker.ttlAt !== 'number' || marker.ttlAt <= now) throw error;
         if (marker.fingerprint !== fingerprint) throw errors.conflict('IDEMPOTENCY_CONFLICT');
@@ -120,7 +133,9 @@ export class DynamoCallRepository implements CallRepository {
         }
         return active.expiresAt;
       }
-      if (error.CancellationReasons?.[2]?.Code === 'ConditionalCheckFailed') throw errors.conflict('CALL_IN_PROGRESS');
+      if (error.CancellationReasons?.[startConditionIndex + 1]?.Code === 'ConditionalCheckFailed') {
+        throw errors.conflict('CALL_IN_PROGRESS');
+      }
       throw error;
     }
   }
@@ -130,9 +145,20 @@ export class DynamoCallRepository implements CallRepository {
     if (amount > limit) return false;
     const owner = this.owner(subject);
     const expiresAt = now + idleSeconds;
+    const callConditionIndex = this.retentionGateTable ? 2 : 1;
+    const cancelConditionIndex = callConditionIndex + 1;
+    const requestConditionIndex = callConditionIndex + 2;
+    const costConditionIndex = callConditionIndex + 3;
     try {
       await this.client.send(new TransactWriteCommand({ TransactItems: [
         { ConditionCheck: { TableName: this.table, Key: guardKey(subject), ConditionExpression: 'attribute_not_exists(pk)' } },
+        ...(this.retentionGateTable ? [{
+          ConditionCheck: {
+            TableName: this.retentionGateTable,
+            Key: callRetentionGateKey,
+            ConditionExpression: 'attribute_not_exists(pk)',
+          },
+        }] : []),
         { Update: {
           TableName: this.table, Key: callKey(owner),
           ConditionExpression: 'callId = :callId AND #status = :active AND expiresAt > :now',
@@ -162,10 +188,17 @@ export class DynamoCallRepository implements CallRepository {
       if (!(error instanceof TransactionCanceledException)) throw error;
       const reasons = error.CancellationReasons;
       if (reasons?.[0]?.Code === 'ConditionalCheckFailed') throw errors.notAvailable();
-      if (reasons?.[1]?.Code === 'ConditionalCheckFailed') throw errors.notFound();
-      if (reasons?.[2]?.Code === 'ConditionalCheckFailed') throw errors.conflict('TURN_CANCELLED');
-      if (reasons?.[3]?.Code === 'ConditionalCheckFailed') throw errors.conflict('REQUEST_ALREADY_PROCESSED');
-      if (reasons?.[4]?.Code === 'ConditionalCheckFailed') return false;
+      if (this.retentionGateTable && reasons?.[1]?.Code === 'ConditionalCheckFailed') {
+        throw errors.notAvailable();
+      }
+      if (reasons?.[callConditionIndex]?.Code === 'ConditionalCheckFailed') throw errors.notFound();
+      if (reasons?.[cancelConditionIndex]?.Code === 'ConditionalCheckFailed') {
+        throw errors.conflict('TURN_CANCELLED');
+      }
+      if (reasons?.[requestConditionIndex]?.Code === 'ConditionalCheckFailed') {
+        throw errors.conflict('REQUEST_ALREADY_PROCESSED');
+      }
+      if (reasons?.[costConditionIndex]?.Code === 'ConditionalCheckFailed') return false;
       throw error;
     }
   }

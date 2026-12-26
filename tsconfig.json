@@ -16,6 +16,9 @@
     "services/api/scripts/qwen-poc.ts",
     "services/api/scripts/qwen-transcription-poc.ts",
     "services/api/scripts/qwen-validation-relay.ts",
+    "services/api/scripts/migrate-purchase-lookups.ts",
+    "services/api/scripts/sales-admin-local.ts",
+    "services/api/scripts/sales-admin-local-browser.ts",
     "services/api/tests/**/*.ts",
     "infrastructure/cdk/**/*.ts",
     "packages/**/*.ts"

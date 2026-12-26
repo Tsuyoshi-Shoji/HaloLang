@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createChatApi, type ApiRequest } from '../src/handlers/chat-api.js';
-import type { AiProvider } from '../src/integrations/openai-client.js';
+import { LocalMockAiProvider, type AiProvider } from '../src/integrations/openai-client.js';
 import { loadPersonaConfig } from '../src/integrations/persona-config.js';
 import {
   loadOccupationConfig,
@@ -10,29 +10,26 @@ import {
   type OccupationConfig,
 } from '../src/integrations/occupation-config.js';
 import { StoreBilling, type Plan } from '../src/integrations/store-billing.js';
-import { MemoryChatRepository, type SavedConversation } from '../src/repositories/chat-repository.js';
-import { MemoryLearningRecordRepository } from '../src/repositories/learning-record-repository.js';
+import { MemoryChatRepository } from '../src/repositories/chat-repository.js';
 import { testDeviceAuth, withBearerSubjects } from './support/device-auth.js';
 
 class FakeAiProvider implements AiProvider {
   readonly instructions: string[] = [];
-  readonly feedbackResponse = JSON.stringify({
-    scores: { vocabulary: 3, structure: 3, clarity: 3, grammar: 3, naturalness: 3 },
-    hints: ['addReason'],
-  });
+  private readonly feedbackProvider = new LocalMockAiProvider();
 
   async isFlagged(): Promise<boolean> {
     return false;
   }
 
-  async generate(input: { readonly instructions: string }): Promise<string> {
+  async generate(input: Parameters<AiProvider['generate']>[0]): Promise<string> {
     this.instructions.push(input.instructions);
-    return input.instructions.startsWith('Assess') ? this.feedbackResponse : 'Sure, let us start.';
+    return input.instructions.startsWith('Assess')
+      ? this.feedbackProvider.generate(input)
+      : 'Sure, let us start.';
   }
 }
 
 const subject = '57f26d92-1b14-4c80-a591-d085c7d26629';
-const owner = `device:${subject}`;
 const conversationId = '3a8b8b14-d6ed-4db4-bcf7-6dca3f96a570';
 const scenario = { occupation: 'sales', sceneId: 'product_presentation' };
 
@@ -70,9 +67,7 @@ async function json(body: string | AsyncIterable<Uint8Array>): Promise<unknown> 
 }
 
 async function setup(plan: Plan = 'standard', occupationConfig?: OccupationConfig | null) {
-  const saved = new Map<string, SavedConversation>();
   const provider = new FakeAiProvider();
-  const learningRecords = new MemoryLearningRecordRepository();
   const config = occupationConfig === null ? undefined : occupationConfig ?? await loadOccupationConfig();
   const api = withBearerSubjects(createChatApi({
     repository: new MemoryChatRepository(),
@@ -83,6 +78,7 @@ async function setup(plan: Plan = 'standard', occupationConfig?: OccupationConfi
     localMode: false,
     idempotencySecret: 'test-only-fingerprint-key'.repeat(2),
     commercial: {
+      costGuardSwitches: { assertAllowed: async () => {} },
       subscriptions: {
         billing: new StoreBilling('test-only-binding-key'.repeat(2), {
           appId: 'test.app', issuer: 'test', keyId: 'test', privateKey: 'unused',
@@ -91,30 +87,10 @@ async function setup(plan: Plan = 'standard', occupationConfig?: OccupationConfi
         plan: async () => plan,
         register: async () => { throw new Error('Unexpected purchase registration'); },
       },
-      history: { list: async () => ({ conversations: [] }), remove: async () => undefined },
-      conversations: {
-        load: async (ownerKey, id) => saved.get(`${ownerKey}:${id}`),
-        save: async (ownerKey, id, conversation) => {
-          saved.set(`${ownerKey}:${id}`, conversation);
-        },
-      },
-      feedback: {
-        dailyLimit: 10,
-        repository: {
-          updateFeedback: async (ownerKey, id, _revision, feedback) => {
-            const current = saved.get(`${ownerKey}:${id}`);
-            if (current) saved.set(`${ownerKey}:${id}`, { ...current, ...(feedback ? { feedback } : {}) });
-          },
-          loadDaily: async () => undefined,
-          listDaily: async () => [],
-          saveDaily: async () => undefined,
-          deleteDaily: async () => undefined,
-        },
-      },
-      learningRecords,
+      feedback: { dailyLimit: 10 },
     },
   }));
-  return { api, provider, saved, learningRecords };
+  return { api, provider };
 }
 
 describe('occupation config', () => {
@@ -192,8 +168,8 @@ describe('occupation scenario chat', () => {
     }))).statusCode).toBe(401);
   });
 
-  it('有料プランのビジネス会話で場面をプロンプトに加え、学習記録を本文なしで更新する', async () => {
-    const { api, provider, saved, learningRecords } = await setup();
+  it('場面付き会話のプロンプトに設定とクライアントの学習記録を用いるが、サーバー保存しない', async () => {
+    const { api, provider } = await setup();
     const config = await loadOccupationConfig();
     const scene = config.occupations.get('sales')!.scenes.find(({ sceneId }) => sceneId === scenario.sceneId)!;
     const text = `I will show the ${scene.vocabulary[0]!.terms.en} now.`;
@@ -202,18 +178,9 @@ describe('occupation scenario chat', () => {
     expect(provider.instructions[0]).toContain(scene.situation);
     expect(provider.instructions[0]).toContain(scene.vocabulary[1]!.terms.en);
     expect(provider.instructions[0]).not.toContain(text);
-    expect(saved.get(`${owner}:${conversationId}`)?.scenario).toEqual(scenario);
-
-    const record = await learningRecords.load(owner, 'en', 'sales');
-    expect(record).toMatchObject({
-      practicedSceneIds: [scenario.sceneId],
-      usedVocabularyIds: [scene.vocabulary[0]!.id],
-    });
-    expect(record?.presentedVocabularyIds).toHaveLength(4);
-    expect(JSON.stringify(record)).not.toContain(text);
   });
 
-  it('無料プラン・日常モード・未知の場面・保存済み会話との不一致を拒否する', async () => {
+  it('無料プラン・日常モード・未知の場面を拒否し、会話状態は保存しない', async () => {
     const free = await setup('free');
     expect((await free.api.handle(request(turn(0)))).statusCode).toBe(403);
     expect(free.provider.instructions).toHaveLength(0);
@@ -227,7 +194,8 @@ describe('occupation scenario chat', () => {
     expect((await api.handle(request(turn(0)))).statusCode).toBe(200);
     const withoutScenario: Record<string, unknown> = { ...turn(1) };
     delete withoutScenario.scenario;
-    expect((await api.handle(request(withoutScenario))).statusCode).toBe(409);
+    expect((await api.handle(request(withoutScenario))).statusCode).toBe(200);
+    expect(provider.instructions).toHaveLength(2);
   });
 
   it('設定を読み込めない環境では場面付き会話を受け付けない', async () => {
@@ -235,22 +203,24 @@ describe('occupation scenario chat', () => {
     expect((await api.handle(request(turn(0)))).statusCode).toBe(503);
   });
 
-  it('場面付き会話のフィードバックのヒントを学習記録に集計し、学習記録を削除できる', async () => {
-    const { api, learningRecords } = await setup();
-    await api.handle(request(turn(0)));
-    await api.handle(request(turn(1, {
-      message: { id: '00b63f09-59f9-4e52-bbdf-80be5edcf4b1', text: 'We can deliver by next month.' },
-    })));
-    const feedback = await api.handle(request({ confirmation: 'GENERATE_FEEDBACK' }, {
-      path: `/v1/feedback/${conversationId}`, headers: { 'Content-Type': 'application/json' },
+  it('場面付き会話のフィードバックは利用者が送った発話だけを評価し、結果を保存しない', async () => {
+    const { api } = await setup();
+    const feedback = await api.handle(request({
+      confirmation: 'GENERATE_FEEDBACK',
+      language: 'en',
+      mode: 'business',
+      messages: [
+        'We can deliver the product by next month.',
+        'I recommend the quotation because it meets your needs.',
+        'We can also discuss the delivery schedule today.',
+      ],
+    }, {
+      path: '/v1/feedback/generate', headers: { 'Content-Type': 'application/json' },
     }));
     expect(feedback.statusCode).toBe(200);
-    expect((await learningRecords.load(owner, 'en', 'sales'))?.hintCounts).toEqual({ addReason: 1 });
-
     const list = await api.handle(request(null, { method: 'GET', path: '/v1/learning-records' }));
-    expect(await json(list.body)).toMatchObject({ records: [{ learningLanguage: 'en', occupation: 'sales' }] });
-    expect((await api.handle(request(null, { method: 'DELETE', path: '/v1/learning-records/en/unknown' }))).statusCode).toBe(400);
-    expect((await api.handle(request(null, { method: 'DELETE', path: '/v1/learning-records/en/sales' }))).statusCode).toBe(204);
-    expect(await learningRecords.list(owner)).toHaveLength(0);
+    expect(list.statusCode).toBe(404);
+    expect((await api.handle(request(null, { method: 'DELETE', path: '/v1/learning-records/en/unknown' }))).statusCode).toBe(404);
+    expect((await api.handle(request(null, { method: 'DELETE', path: '/v1/learning-records/en/sales' }))).statusCode).toBe(404);
   });
 });

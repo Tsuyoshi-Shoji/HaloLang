@@ -56,6 +56,45 @@ describe('通話の原価・状態管理', () => {
     ]);
   });
 
+  it('83日削除ゲートが存在すると新規開始と原価予約を別テーブル条件で拒否する', async () => {
+    const calls = new DynamoCallRepository('chat-state', 'feature-switches');
+    const gateCondition = {
+      ConditionCheck: {
+        TableName: 'feature-switches',
+        Key: { pk: 'COST_GUARD#CALL_RETENTION_GATE', sk: 'STATE' },
+        ConditionExpression: 'attribute_not_exists(pk)',
+      },
+    };
+
+    send.mockReset().mockResolvedValue({});
+    await calls.start('owner', 'call', 'settings', 100);
+    let command: unknown = send.mock.calls[0]?.[0];
+    if (!(command instanceof TransactWriteCommand)) throw new Error('Expected transaction');
+    expect(command.input.TransactItems?.[1]).toMatchObject(gateCondition);
+
+    send.mockReset().mockResolvedValue({});
+    await calls.reserve('owner', 'call', 'turn', '2026-12', 100, 200_000_000, 10_000, 100);
+    command = send.mock.calls[0]?.[0];
+    if (!(command instanceof TransactWriteCommand)) throw new Error('Expected transaction');
+    expect(command.input.TransactItems?.[1]).toMatchObject(gateCondition);
+
+    const gateClosed = new TransactionCanceledException({
+      message: 'test',
+      $metadata: {},
+      CancellationReasons: [
+        { Code: 'None' },
+        { Code: 'ConditionalCheckFailed' },
+        { Code: 'None' },
+        { Code: 'None' },
+      ],
+    });
+    send.mockReset().mockRejectedValueOnce(gateClosed).mockRejectedValueOnce(gateClosed);
+    await expect(calls.start('owner', 'next-call', 'settings', 100))
+      .rejects.toMatchObject({ code: 'FEATURE_NOT_AVAILABLE' });
+    await expect(calls.reserve('owner', 'call', 'next-turn', '2026-12', 100, 200_000_000, 10_000, 100))
+      .rejects.toMatchObject({ code: 'FEATURE_NOT_AVAILABLE' });
+  });
+
   it('DynamoDB の競合を枠超過と誤認せず、枠超過のみ拒否する', async () => {
     const calls = new DynamoCallRepository('test');
     const failure = (reason: string) => new TransactionCanceledException({

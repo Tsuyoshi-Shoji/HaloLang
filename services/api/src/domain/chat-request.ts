@@ -22,6 +22,7 @@ export interface ChatRequest {
   }[];
   readonly continuation?: boolean;
   readonly scenario?: ChatScenario;
+  readonly reviewVocabularyIds?: readonly string[];
 }
 
 // 職業別シナリオの指定。値は設定ファイルのコードだけで、利用者の自由入力は含めない。
@@ -71,6 +72,7 @@ export function parseChatRequest(value: unknown): ChatRequest {
       'history',
       'continuation',
       'scenario',
+      'reviewVocabularyIds',
     ]) ||
     (value.scenario !== undefined && (
       !isRecord(value.scenario) ||
@@ -85,6 +87,14 @@ export function parseChatRequest(value: unknown): ChatRequest {
     !isUuid(value.requestId) ||
     !isUuid(value.conversationId) ||
     (value.continuation !== undefined && typeof value.continuation !== 'boolean') ||
+    (value.reviewVocabularyIds !== undefined &&
+      (!Array.isArray(value.reviewVocabularyIds) ||
+       value.reviewVocabularyIds.length > 3 ||
+       !value.reviewVocabularyIds.every((id) =>
+         typeof id === 'string' &&
+         /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/.test(id)) ||
+       new Set(value.reviewVocabularyIds).size !== value.reviewVocabularyIds.length ||
+       value.scenario === undefined)) ||
     typeof value.partnerId !== 'string' ||
     typeof value.learningLanguage !== 'string' ||
     !languages.has(value.learningLanguage as LearningLanguage) ||
@@ -142,6 +152,9 @@ export function parseChatRequest(value: unknown): ChatRequest {
     message: { id: value.message.id, text: messageText },
     history,
     ...(typeof value.continuation === 'boolean' ? { continuation: value.continuation } : {}),
+    ...(Array.isArray(value.reviewVocabularyIds)
+      ? { reviewVocabularyIds: value.reviewVocabularyIds as string[] }
+      : {}),
     ...(isRecord(value.scenario)
       ? {
           scenario: {

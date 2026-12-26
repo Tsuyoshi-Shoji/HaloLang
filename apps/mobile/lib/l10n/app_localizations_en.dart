@@ -9,6 +9,54 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get privacyRequestTitle => 'Contact and privacy requests';
+
+  @override
+  String get privacyRequestInstructions =>
+      'Contact us through the external form. The form, guidance, and replies are in Japanese only. Privacy requests can be submitted without a code. To identify this device\'s server records, issue a code, submit the form, and confirm on this device.';
+
+  @override
+  String get privacyRequestOpenForm => 'Open contact form';
+
+  @override
+  String get privacyRequestIssueCode => 'Issue request code';
+
+  @override
+  String get privacyRequestCodeInstructions =>
+      'This code is shown only now. Enter it in the form, then confirm the case number and code on this device.';
+
+  @override
+  String get privacyRequestCaseNumber => 'Case number';
+
+  @override
+  String get privacyRequestCode => 'Request code';
+
+  @override
+  String get privacyRequestConfirm => 'Confirm on this device';
+
+  @override
+  String get privacyRequestConfirmed =>
+      'Device confirmation is complete. Your request has not yet been processed.';
+
+  @override
+  String get privacyRequestInvalid => 'Check the case number and request code.';
+
+  @override
+  String get privacyRequestAuthentication =>
+      'Could not verify this device. Try again later.';
+
+  @override
+  String get privacyRequestRateLimited =>
+      'The code issuance limit was reached. Try again later.';
+
+  @override
+  String get privacyRequestConflict =>
+      'The request conflicted. Check your input.';
+
+  @override
+  String get privacyRequestUnavailable => 'Unavailable. Try again later.';
+
+  @override
   String get occupationOfficeWorker => 'Office worker (administration)';
 
   @override
@@ -102,10 +150,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingPersonalDetailsNotice =>
-      'Occupation and date of birth are optional and are stored on this device. Your occupation type is sent to the server only when you use occupation scenarios. Your date of birth is never sent outside the device.';
-
-  @override
-  String get settingClearBirthDate => 'Clear date of birth';
+      'Occupation is optional and stored on this device. Your occupation type is sent to the server only when you use occupation scenarios.';
 
   @override
   String get settingCallFeaturesUnavailable =>
@@ -113,7 +158,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingFeedbackExplanation =>
-      'When enabled, your spoken text is held temporarily during a call and sent to an external AI after the call to update that day\'s call feedback. Call content is not saved; only the feedback result is stored on the server. Spoken text is handled whether or not subtitles are enabled.';
+      'When enabled, your finalized speech transcripts are temporarily held in device memory during the call, regardless of subtitles. After the call they are sent to OpenAI to generate feedback, and only the result is saved on your device. Speech transcripts used for analysis are not saved. Turning this off discards the temporary analysis input. Results can be deleted from your history.';
 
   @override
   String get settingFeedbackEnable => 'Turn on preference';
@@ -193,10 +238,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'These are temporary development documents. You will be asked to agree again when the official version is released.';
 
   @override
-  String get termsAdultConfirmation =>
-      'I confirm that I am 18 years of age or older.';
-
-  @override
   String get termsLoadError =>
       'Could not load the documents. Agreement is disabled until the full documents are available.';
 
@@ -258,6 +299,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calendarTitle => 'Learning calendar';
 
   @override
+  String get calendarNavigationLabel => 'Calendar';
+
+  @override
   String get calendarPreviousMonth => 'Previous month';
 
   @override
@@ -277,7 +321,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get calendarChatFeedbackConsent =>
-      'Your recent messages from this day that remain on the server will be sent to an external AI to generate feedback. The feedback result is stored on the server; chat history is stored separately.';
+      'Your recent messages from this day saved on this device will be sent to OpenAI to generate feedback. The result is stored on this device and can be deleted here.';
 
   @override
   String get calendarDeleteFeedback => 'Delete this day\'s feedback';
@@ -292,6 +336,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get calendarCallFeedbackFailed =>
       'Couldn\'t save call feedback. Retry from the call screen.';
+
+  @override
+  String get callFeedbackInsufficient =>
+      'There was not enough speech in this call to generate feedback.';
 
   @override
   String get mockSettings => 'Settings';
@@ -456,9 +504,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mockOccupation => 'Occupation';
 
   @override
-  String get mockBirthDate => 'Date of birth';
-
-  @override
   String get mockOccupationStudent => 'Student';
 
   @override
@@ -619,6 +664,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get videoCallMicMute => 'Mute microphone';
 
   @override
+  String get videoCallSendTurnAndMute => 'Send turn and mute';
+
+  @override
   String get videoCallMicUnmute => 'Unmute microphone';
 
   @override
@@ -637,7 +685,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get videoCallQwenValidationNotice =>
-      'This is a validation call. Your voice is sent through a validation relay on a PC to Alibaba Cloud Model Studio (Qwen, Singapore) to generate replies. Before playback, AI reply audio is transcribed by Amazon Transcribe (Tokyo) and safety-checked by OpenAI. Only replies that pass are played, and subtitles appear only when they match the audio. The HaloLang relay does not store audio or conversation content (each service handles data under its own terms). Your consent is saved on this device, and we will ask again if important details change.';
+      'This is a validation call. While the microphone is on, audio is sent through a validation relay on a PC to Alibaba Cloud Model Studio (Qwen Realtime, Singapore), which automatically detects when you finish speaking. Muting stops audio transmission. Qwen\'s input transcription is checked with OpenAI Moderation, and a reply is generated only if it passes. The AI reply text is also checked before the complete audio reply is played. The HaloLang relay does not store audio or conversation content (each service handles data under its own terms). Your consent is saved on this device, and we will ask again if important details change.';
 
   @override
   String get videoCallOnDeviceNotice =>
@@ -1014,11 +1062,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mockPurchase => 'Purchase';
 
   @override
+  String get subscriptionChangePlan => 'Change to this plan';
+
+  @override
   String get mockRestore => 'Restore purchases';
 
   @override
   String get mockRenewalNotice =>
       'Subscriptions renew automatically. Stop renewal in your App Store or Google Play subscription settings. Restoring purchases does not restore conversation history.';
+
+  @override
+  String get subscriptionManageInStore => 'Manage subscription in the store';
+
+  @override
+  String get subscriptionRequestRefund => 'Request a refund from the store';
+
+  @override
+  String subscriptionExternalDestination(String url) {
+    return 'Destination: $url';
+  }
+
+  @override
+  String get subscriptionRefundNotice =>
+      'The purchase store decides refund eligibility under applicable law and its process. A refund is not guaranteed.';
+
+  @override
+  String get subscriptionDeletionNotice =>
+      'Deleting the app or device data does not cancel your subscription.';
+
+  @override
+  String get subscriptionStoreOpenFailed =>
+      'Could not open the page. Copy the URL shown above and open it in a browser. Follow the store\'s instructions to stop renewal or request a refund.';
 
   @override
   String get mockCommercialLaw => 'Commercial disclosures';
@@ -1121,6 +1195,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get subscriptionTrialNotice =>
+      'Eligible customers receive a 3-day free trial. After the trial, the subscription renews automatically at the monthly price shown. The store determines eligibility.';
+
+  @override
   String get subscriptionRestoreWaiting =>
       'Waiting for the store to return your purchases.';
 
@@ -1130,7 +1208,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get feedbackConsent =>
-      'Your recent saved messages in this chat will be sent to OpenAI for analysis. The result is saved on the server and can be deleted here or by deleting the chat. Feedback generation has its own daily allowance, separate from chat.';
+      'Your recent messages in this chat saved on this device will be sent to OpenAI for analysis. The result is stored on this device and can be deleted here or by deleting the chat. Feedback generation has its own daily allowance, separate from chat.';
 
   @override
   String get feedbackDeleteConfirmation =>
@@ -1161,6 +1239,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'other': 'Try asking your partner a follow-up question.',
     });
     return '$_temp0';
+  }
+
+  @override
+  String get feedbackStrength => 'Strengths observed';
+
+  @override
+  String get feedbackNextStep => 'Try next';
+
+  @override
+  String feedbackEvidenceMessage(int messageIndex) {
+    return 'Evidence: message $messageIndex';
+  }
+
+  @override
+  String feedbackEvidenceCallMessage(int sessionIndex, int messageIndex) {
+    return 'Call $sessionIndex, message $messageIndex';
   }
 
   @override
@@ -1482,4 +1576,74 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get occupationNotSelected => 'Prefer not to say';
+
+  @override
+  String get externalAiConsentTitle => 'About processing by external AI';
+
+  @override
+  String get externalAiConsentDraftNotice =>
+      'This is a provisional document for development. We will ask for your consent again when the official version is published.';
+
+  @override
+  String get externalAiConsentIntro =>
+      'HaloLang\'s AI conversation features send what you enter to external AI services for processing. HaloLang does not use the content you send for training or quality improvement. See the privacy policy for how external AI services handle it.';
+
+  @override
+  String get externalAiConsentChatTitle => 'Chat';
+
+  @override
+  String get externalAiConsentChatBody =>
+      'Chat messages and conversation context are sent temporarily to OpenAI through our server and used for safety checks and generating responses.';
+
+  @override
+  String get externalAiConsentCallTitle => 'Voice calls (when available)';
+
+  @override
+  String get externalAiConsentCallBody =>
+      'Microphone audio is sent to Qwen Realtime through a relay on AWS and used for speech recognition, response generation and speech synthesis. Transcripts and AI responses are checked for safety by OpenAI. Camera video is not sent.';
+
+  @override
+  String get externalAiConsentFeedbackTitle => 'Conversation review';
+
+  @override
+  String get externalAiConsentFeedbackBody =>
+      'When a review is created, the text of the conversation is sent temporarily to OpenAI through our server and used for safety checks and generating the review.';
+
+  @override
+  String get externalAiConsentHandlingTitle => 'Storage and retention';
+
+  @override
+  String get externalAiConsentHandlingBody =>
+      'We do not keep conversation content on our servers as history. External AI services may retain data for a certain period, for example to monitor abuse. See the privacy policy for details.';
+
+  @override
+  String get externalAiConsentDeclineTitle => 'If you do not agree';
+
+  @override
+  String get externalAiConsentDeclineBody =>
+      'You can use the app without agreeing, but features that use AI, such as chat, voice calls and reviews, will not be available. You can agree later when you start one of these features.';
+
+  @override
+  String get externalAiConsentAccept => 'Agree';
+
+  @override
+  String get externalAiConsentDecline => 'Continue without agreeing';
+
+  @override
+  String get externalAiConsentClose => 'Go back without agreeing';
+
+  @override
+  String get externalAiConsentSaveFailed =>
+      'Your answer could not be saved. Please try again.';
+
+  @override
+  String get externalAiConsentOpen => 'Review external AI processing';
+
+  @override
+  String get chatExternalAiConsentRequired =>
+      'To use chat, you need to agree to processing by external AI.';
+
+  @override
+  String get videoCallExternalAiConsentRequired =>
+      'To use calls, you need to agree to processing by external AI.';
 }

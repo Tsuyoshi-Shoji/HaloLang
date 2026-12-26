@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
+import 'package:halolang/app/di/dependencies.dart'
+    show localValidationFeedbackEntitlement;
 import 'package:halolang/features/error/presentation/pages/feature_unavailable_screen.dart';
 import 'package:halolang/features/error/presentation/pages/startup_error_screen.dart';
 import 'package:halolang/features/chat/application/chat_cubit.dart';
@@ -23,11 +25,12 @@ import 'package:halolang/features/initial_settings/presentation/pages/initial_se
 import 'package:halolang/features/setting/presentation/bloc/entitlement_cubit.dart';
 import 'package:halolang/features/setting/presentation/bloc/call_preferences_cubit.dart';
 import 'package:halolang/features/setting/presentation/bloc/profile_cubit.dart';
-import 'package:halolang/features/setting/presentation/pages/contact_screen.dart';
+import 'package:halolang/features/setting/data/external_contact_form.dart';
+import 'package:halolang/features/setting/presentation/pages/privacy_request_screen.dart';
 import 'package:halolang/features/occupation_learning/domain/occupation_learning.dart';
 import 'package:halolang/features/occupation_learning/presentation/bloc/learning_records_cubit.dart';
 import 'package:halolang/features/occupation_learning/presentation/pages/learning_records_screen.dart';
-import 'package:halolang/features/setting/domain/contact_gateway.dart';
+import 'package:halolang/features/setting/domain/privacy_request_gateway.dart';
 import 'package:halolang/features/setting/domain/store_subscriptions.dart';
 import 'package:halolang/features/setting/application/fetch_entitlement_use_case.dart';
 import 'package:halolang/features/setting/presentation/pages/profile_screen.dart';
@@ -38,12 +41,23 @@ import 'package:halolang/features/feedback/presentation/pages/feedback_screen.da
 import 'package:halolang/features/splash/domain/startup_repository.dart';
 import 'package:halolang/features/splash/presentation/bloc/startup_bloc.dart';
 import 'package:halolang/features/splash/presentation/pages/splash_screen.dart';
+import 'package:halolang/features/terms/presentation/bloc/external_ai_consent_cubit.dart';
 import 'package:halolang/features/terms/presentation/bloc/terms_cubit.dart';
+import 'package:halolang/features/terms/presentation/pages/external_ai_consent_screen.dart';
 import 'package:halolang/features/terms/presentation/pages/terms_screen.dart';
 import 'package:halolang/features/tutorial/presentation/bloc/tutorial_cubit.dart';
 import 'package:halolang/features/tutorial/presentation/pages/tutorial_screen.dart';
 import 'package:halolang/features/tutorial/presentation/pages/tutorial_read_only_screen.dart';
 import 'package:halolang/l10n/app_localizations.dart';
+
+FetchEntitlementUseCase _feedbackEntitlement(GetIt dependencies) =>
+    dependencies.isRegistered<FetchEntitlementUseCase>(
+      instanceName: localValidationFeedbackEntitlement,
+    )
+    ? dependencies<FetchEntitlementUseCase>(
+        instanceName: localValidationFeedbackEntitlement,
+      )
+    : dependencies<FetchEntitlementUseCase>();
 
 String startupLocation(StartupState state) => switch (state) {
   StartupInitializing() => '/splash',
@@ -51,6 +65,7 @@ String startupLocation(StartupState state) => switch (state) {
   StartupResolved(:final step) => switch (step) {
     StartupStep.tutorial => '/tutorial',
     StartupStep.terms => '/terms',
+    StartupStep.externalAiConsent => '/external-ai-consent',
     StartupStep.initialSettings => '/initial-settings',
     StartupStep.home => '/home',
   },
@@ -69,6 +84,7 @@ GoRouter createAppRouter(GetIt dependencies, StartupBloc startup) => GoRouter(
           '/error',
           '/tutorial',
           '/terms',
+          '/external-ai-consent',
           '/initial-settings',
         ].contains(state.uri.path)
         ? '/home'
@@ -93,6 +109,20 @@ GoRouter createAppRouter(GetIt dependencies, StartupBloc startup) => GoRouter(
       builder: (context, state) => BlocProvider(
         create: (_) => dependencies<TermsCubit>(),
         child: const TermsScreen(),
+      ),
+    ),
+    GoRoute(
+      path: '/external-ai-consent',
+      builder: (context, state) => BlocProvider(
+        create: (_) => dependencies<ExternalAiConsentCubit>(),
+        child: const ExternalAiConsentScreen(),
+      ),
+    ),
+    GoRoute(
+      path: '/external-ai-consent-review',
+      builder: (context, state) => BlocProvider(
+        create: (_) => dependencies<ExternalAiConsentCubit>(),
+        child: const ExternalAiConsentScreen(review: true),
       ),
     ),
     GoRoute(
@@ -125,7 +155,7 @@ GoRouter createAppRouter(GetIt dependencies, StartupBloc startup) => GoRouter(
         repository: dependencies.isRegistered<FeedbackRepository>()
             ? dependencies<FeedbackRepository>()
             : null,
-        fetchEntitlement: dependencies<FetchEntitlementUseCase>(),
+        fetchEntitlement: _feedbackEntitlement(dependencies),
         showCalls: _canCall(dependencies),
       ),
     ),
@@ -175,7 +205,7 @@ GoRouter createAppRouter(GetIt dependencies, StartupBloc startup) => GoRouter(
         ],
         child: SettingScreen(
           deleteChatHistory: dependencies<DeleteChatHistoryUseCase>(),
-          showContact: dependencies.isRegistered<ContactGateway>(),
+          showContact: dependencies.isRegistered<PrivacyRequestGateway>(),
           showLearningRecords: dependencies
               .isRegistered<OccupationLearningRepository>(),
           showCalls: _canCall(dependencies),
@@ -190,11 +220,39 @@ GoRouter createAppRouter(GetIt dependencies, StartupBloc startup) => GoRouter(
           child: const LearningRecordsScreen(),
         ),
       ),
-    if (dependencies.isRegistered<ContactGateway>())
+    if (dependencies.isRegistered<PrivacyRequestGateway>())
       GoRoute(
         path: '/setting/contact',
-        builder: (context, state) =>
-            ContactScreen(gateway: dependencies<ContactGateway>()),
+        builder: (context, state) {
+          final l10n = AppLocalizations.of(context);
+          return PrivacyRequestScreen(
+            gateway: dependencies<PrivacyRequestGateway>(),
+            openForm: () => openExternalContactForm(
+              const String.fromEnvironment('CONTACT_FORM_URL'),
+            ),
+            text: PrivacyRequestText(
+              title: l10n.privacyRequestTitle,
+              instructions: l10n.privacyRequestInstructions,
+              openForm: l10n.privacyRequestOpenForm,
+              issueCode: l10n.privacyRequestIssueCode,
+              codeInstructions: l10n.privacyRequestCodeInstructions,
+              caseNumber: l10n.privacyRequestCaseNumber,
+              requestCode: l10n.privacyRequestCode,
+              confirm: l10n.privacyRequestConfirm,
+              confirmed: l10n.privacyRequestConfirmed,
+              failure: (failure) => switch (failure) {
+                PrivacyRequestFailure.invalid => l10n.privacyRequestInvalid,
+                PrivacyRequestFailure.authentication =>
+                  l10n.privacyRequestAuthentication,
+                PrivacyRequestFailure.rateLimited =>
+                  l10n.privacyRequestRateLimited,
+                PrivacyRequestFailure.conflict => l10n.privacyRequestConflict,
+                PrivacyRequestFailure.unavailable =>
+                  l10n.privacyRequestUnavailable,
+              },
+            ),
+          );
+        },
       ),
     GoRoute(
       path: '/setting/subscription',
@@ -248,7 +306,7 @@ GoRouter createAppRouter(GetIt dependencies, StartupBloc startup) => GoRouter(
           return FeedbackScreen(
             key: ValueKey(id),
             repository: dependencies<FeedbackRepository>(),
-            fetchEntitlement: dependencies<FetchEntitlementUseCase>(),
+            fetchEntitlement: _feedbackEntitlement(dependencies),
             conversationId: id,
           );
         },

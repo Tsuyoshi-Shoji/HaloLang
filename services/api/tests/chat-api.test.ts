@@ -1,12 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it, vi } from 'vitest';
 import { createChatApi, type ApiRequest } from '../src/handlers/chat-api.js';
+import { createContactApi, type ContactStore } from '../src/handlers/contact-api.js';
 import { ApiError } from '../src/domain/api-error.js';
+import { CostGuardError } from '../src/domain/cost-guard.js';
 import { AttestationError, type DeviceAttestationVerifier } from '../src/security/device-attestation.js';
 import type { AiProvider } from '../src/integrations/openai-client.js';
 import { loadPersonaConfig, resolveCallConversation, resolveConversation } from '../src/integrations/persona-config.js';
-import { StoreBilling, type Plan } from '../src/integrations/store-billing.js';
-import { MemoryChatRepository, type SavedConversation } from '../src/repositories/chat-repository.js';
+import { loadOccupationConfig } from '../src/integrations/occupation-config.js';
+import { StoreBilling, type Plan, type PurchaseReference } from '../src/integrations/store-billing.js';
+import { MemoryChatRepository } from '../src/repositories/chat-repository.js';
+import { SubscriptionRepository } from '../src/repositories/subscription-repository.js';
 import type { HistoryRole, LearningLanguage } from '../src/domain/chat-request.js';
 import { bearer, testDeviceAuth, withBearerSubjects } from './support/device-auth.js';
 
@@ -98,6 +103,396 @@ async function createApi(provider = new FakeAiProvider()) {
 }
 
 describe('chat API', () => {
+  it('ローカル全機能検証は指定端末だけに有料会話と職業別場面を許可する', async () => {
+    const provider = new FakeAiProvider();
+    const config = {
+      repository: new MemoryChatRepository(),
+      deviceAuth: testDeviceAuth(),
+      aiProvider: provider,
+      personaConfig: await loadPersonaConfig(),
+      occupationConfig: await loadOccupationConfig(),
+      localValidationCallSubject: localDevice,
+    };
+    const request = {
+      ...requestBody,
+      conversationMode: 'business',
+      scenario: { occupation: 'sales', sceneId: 'product_presentation' },
+    };
+    const enabled = createChatApi({ ...config, localMode: true, localValidationAllFeatures: true });
+    expect((await enabled.handle(makeRequest(request))).statusCode).toBe(200);
+    const scenes = makeRequest({}, { method: 'GET', path: '/v1/occupations/sales/scenes', body: '' });
+    expect((await enabled.handle(scenes)).statusCode).toBe(200);
+    const other = makeRequest(request, {
+      headers: { Authorization: bearer(randomUUID()), 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    });
+    expect((await enabled.handle(other)).statusCode).toBe(403);
+    expect((await enabled.handle({ ...scenes, headers: { Authorization: bearer(randomUUID()) } })).statusCode).toBe(404);
+    const disabled = createChatApi({ ...config, localMode: true });
+    expect((await disabled.handle(makeRequest(request))).statusCode).toBe(403);
+    expect((await disabled.handle(scenes)).statusCode).toBe(404);
+    const production = createChatApi({
+      ...config,
+      localMode: false,
+      localValidationAllFeatures: true,
+      idempotencySecret: 'test-only-fingerprint-key'.repeat(2),
+      commercial: { costGuardSwitches: { assertAllowed: async () => {} }, userOperations: { isBlocked: async () => false, report: async () => {} } },
+    });
+    expect((await production.handle(makeRequest(request))).statusCode).toBe(403);
+  });
+
+  it('ローカル通話検証は指定した端末だけに許可し、商用では無効になる', async () => {
+    const config = {
+      repository: new MemoryChatRepository(),
+      deviceAuth: testDeviceAuth(),
+      aiProvider: new FakeAiProvider(),
+      personaConfig: await loadPersonaConfig(),
+      localValidationCallSubject: localDevice,
+    };
+    const local = createChatApi({ ...config, localMode: true });
+    const production = createChatApi({
+      ...config,
+      localMode: false,
+      idempotencySecret: 'test-only-fingerprint-key'.repeat(2),
+      commercial: { costGuardSwitches: { assertAllowed: async () => {} }, userOperations: { isBlocked: async () => false, report: async () => {} } },
+    });
+    const access = (authorization?: string): ApiRequest => ({
+      method: 'GET',
+      path: '/v1/validation/call-access',
+      headers: authorization ? { authorization } : {},
+      body: '',
+      sourceIp: '127.0.0.1',
+    });
+
+    expect((await local.handle(access())).statusCode).toBe(401);
+    expect((await local.handle(access(bearer(localDevice)))).statusCode).toBe(200);
+    expect((await local.handle(access(bearer(randomUUID())))).statusCode).toBe(403);
+    expect((await production.handle(access(bearer(localDevice)))).statusCode).toBe(404);
+    const disabled = createChatApi({ ...config, localMode: true, localValidationCallSubject: undefined });
+    expect((await disabled.handle(access(bearer(localDevice)))).statusCode).toBe(404);
+  });
+
+  it('accepts verified Apple notifications without device authentication and rejects malformed requests', async () => {
+    const billing = new StoreBilling('test-only-binding-key'.repeat(2), {
+      appId: 'test.app',
+      issuer: 'test',
+      keyId: 'test',
+      privateKey: 'unused',
+      sandbox: true,
+      products: { standard: 'standard-id', premium: 'premium-id' },
+    });
+    const notification = { store: 'apple', id: 'notice-1', reference: '12345' } as const;
+    const verifyNotification = vi.spyOn(billing, 'verifyAppleNotification').mockResolvedValue(notification);
+    const applyNotification = vi.fn(async () => undefined);
+    const onStoreNotificationFailure = vi.fn();
+    const api = createChatApi({
+      repository: new MemoryChatRepository(),
+      deviceAuth: testDeviceAuth(),
+      aiProvider: new FakeAiProvider(),
+      personaConfig: await loadPersonaConfig(),
+      localMode: false,
+      onStoreNotificationFailure,
+      idempotencySecret: 'test-only-fingerprint-key'.repeat(2),
+      commercial: {
+        costGuardSwitches: { assertAllowed: async () => {} },
+        subscriptions: {
+          billing,
+          plan: async () => 'free',
+          register: async () => undefined,
+        },
+        storeNotifications: { enqueue: applyNotification },
+      },
+    });
+
+    const response = await api.handle(makeRequest(
+      { signedPayload: 'signed-payload' },
+      {
+        path: '/v1/billing/notifications/apple',
+        headers: { 'Content-Type': 'application/json' },
+      },
+    ));
+    expect(response.statusCode).toBe(204);
+    expect(onStoreNotificationFailure).not.toHaveBeenCalled();
+    expect(verifyNotification).toHaveBeenCalledWith('signed-payload');
+    expect(applyNotification).toHaveBeenCalledWith(notification);
+
+    const malformed = await api.handle(makeRequest(
+      { signedPayload: 'signed-payload', extra: 'unexpected' },
+      {
+        path: '/v1/billing/notifications/apple',
+        headers: { 'Content-Type': 'application/json' },
+      },
+    ));
+    expect(malformed.statusCode).toBe(400);
+    expect(onStoreNotificationFailure).toHaveBeenLastCalledWith({ store: 'apple', stage: 'verification' });
+
+    applyNotification.mockRejectedValueOnce(new Error('private-details'));
+    const failed = await api.handle(makeRequest(
+      { signedPayload: 'signed-payload' },
+      { path: '/v1/billing/notifications/apple', headers: { 'Content-Type': 'application/json' } },
+    ));
+    expect(failed.statusCode).toBe(503);
+    expect(onStoreNotificationFailure).toHaveBeenLastCalledWith({ store: 'apple', stage: 'processing' });
+    expect(JSON.stringify(onStoreNotificationFailure.mock.calls)).not.toContain('private-details');
+  });
+
+  it('プラン変更の共有ルートは署名済み端末と冪等キーを専用処理に渡す', async () => {
+    const issue = vi.fn(async () => ({
+      intentId: 'a'.repeat(43), status: 'issued' as const, expiresAtMs: 2_000_000_000_000,
+    }));
+    const awaiting = vi.fn(async () => undefined);
+    const api = createChatApi({
+      repository: new MemoryChatRepository(),
+      deviceAuth: testDeviceAuth(),
+      aiProvider: new FakeAiProvider(),
+      personaConfig: await loadPersonaConfig(),
+      localMode: false,
+      idempotencySecret: 'test-only-fingerprint-key'.repeat(2),
+      commercial: {
+        costGuardSwitches: { assertAllowed: async () => {} },
+        subscriptions: {
+          billing: new StoreBilling('test-only-binding-key'.repeat(2)),
+          plan: async () => 'free',
+          register: async () => undefined,
+          issuePlanChangeIntent: issue,
+          markPlanChangeAwaitingStore: awaiting,
+        },
+      },
+    });
+    const headers = {
+      Authorization: bearer(localDevice, 'android'),
+      'Content-Type': 'application/json',
+      'Idempotency-Key': 'idempotency-key-123456',
+    };
+    const issued = await api.handle(makeRequest({ targetPlan: 'premium' }, {
+      path: '/v1/billing/plan-change-intents', headers,
+    }));
+    expect(issued.statusCode).toBe(200);
+    expect(issue).toHaveBeenCalledWith(localDevice, 'android', 'premium', 'idempotency-key-123456');
+    const marked = await api.handle(makeRequest({ intentId: 'a'.repeat(43) }, {
+      path: '/v1/billing/plan-change-intents/awaiting-store', headers,
+    }));
+    expect(marked.statusCode).toBe(204);
+    expect(awaiting).toHaveBeenCalledWith(localDevice, 'android', 'a'.repeat(43));
+    const missingKey = await api.handle(makeRequest({ targetPlan: 'premium' }, {
+      path: '/v1/billing/plan-change-intents',
+      headers: { Authorization: headers.Authorization, 'Content-Type': 'application/json' },
+    }));
+    expect(missingKey.statusCode).toBe(400);
+    expect(issue).toHaveBeenCalledOnce();
+  });
+
+  it('公開問い合わせと端末確認を分離し、認証済み端末だけを確認処理に渡す', async () => {
+    const contactApi = vi.fn(async () => ({
+      statusCode: 200, headers: { 'cache-control': 'no-store' }, body: '{}',
+    }));
+    const api = createChatApi({
+      repository: new MemoryChatRepository(),
+      deviceAuth: testDeviceAuth(),
+      aiProvider: new FakeAiProvider(),
+      personaConfig: await loadPersonaConfig(),
+      localMode: true,
+      contactApi,
+    });
+    const publicResponse = await api.handle(makeRequest({}, {
+      path: '/v1/public/contact',
+      headers: { 'Content-Type': 'application/json', Authorization: 'invalid' },
+      authenticatedSubject: localDevice,
+    }));
+    expect(publicResponse.statusCode).toBe(200);
+    expect(contactApi).toHaveBeenLastCalledWith(expect.not.objectContaining({
+      authenticatedDeviceId: expect.anything(),
+    }));
+    const preflightResponse = await api.handle(makeRequest({}, {
+      method: 'OPTIONS',
+      path: '/v1/public/contact',
+      headers: {
+        Origin: 'https://legal.example',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type,idempotency-key',
+      },
+    }));
+    expect(preflightResponse.statusCode).toBe(200);
+    expect(contactApi).toHaveBeenLastCalledWith(expect.objectContaining({
+      method: 'OPTIONS',
+      origin: 'https://legal.example',
+      preflightMethod: 'POST',
+    }));
+    const rejected = await api.handle(makeRequest({}, {
+      path: '/v1/privacy-request-codes',
+      headers: { 'Content-Type': 'application/json' },
+      authenticatedSubject: localDevice,
+    }));
+    expect(rejected.statusCode).toBe(401);
+    const confirmed = await api.handle(makeRequest({}, {
+      path: '/v1/privacy-request-confirmations',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: bearer(localDevice, 'android'),
+        'Idempotency-Key': 'request-key',
+      },
+      authenticatedSubject: randomUUID(),
+    }));
+    expect(confirmed.statusCode).toBe(200);
+    expect(contactApi).toHaveBeenLastCalledWith(expect.objectContaining({
+      authenticatedDeviceId: localDevice,
+      idempotencyKey: 'request-key',
+    }));
+    expect(contactApi).toHaveBeenCalledTimes(3);
+  });
+
+  it('公開問い合わせの制限や入力異常を許可originにだけCORS付きで返す', async () => {
+    const repository = new MemoryChatRepository();
+    const limit = vi.spyOn(repository, 'consumeRateLimit').mockResolvedValue(false);
+    const contactApi = vi.fn(async () => ({
+      statusCode: 202, headers: {}, body: '{}',
+    }));
+    const origin = 'https://legal.example';
+    const api = createChatApi({
+      repository,
+      deviceAuth: testDeviceAuth(),
+      aiProvider: new FakeAiProvider(),
+      personaConfig: await loadPersonaConfig(),
+      localMode: true,
+      contactApi,
+      contactWebsiteOrigin: origin,
+    });
+    const request = makeRequest({}, {
+      path: '/v1/public/contact',
+      headers: { 'Content-Type': 'application/json', Origin: origin },
+    });
+    const limited = await api.handle(request);
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers['access-control-allow-origin']).toBe(origin);
+    expect(limited.headers['Retry-After']).toBeDefined();
+    expect(limited.headers.vary).toBe('Origin');
+    expect(contactApi).not.toHaveBeenCalled();
+
+    const invalid = await api.handle({ ...request, headers: { Origin: origin } });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.headers['access-control-allow-origin']).toBe(origin);
+    expect(limit).toHaveBeenCalledOnce();
+
+    const unavailable = await api.handle({ ...request, sourceIp: '' });
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.headers['access-control-allow-origin']).toBe(origin);
+
+    const untrusted = await api.handle({
+      ...request, headers: { 'Content-Type': 'application/json', Origin: 'https://other.example' },
+    });
+    expect(untrusted.statusCode).toBe(429);
+    expect(untrusted.headers['access-control-allow-origin']).toBeUndefined();
+    const privacy = await api.handle({ ...request, path: '/v1/privacy-request-codes' });
+    expect(privacy.statusCode).toBe(401);
+    expect(privacy.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('公開問い合わせの実ハンドラーを通してCORSと受付上限を適用する', async () => {
+    const store: ContactStore = {
+      submit: vi.fn<ContactStore['submit']>(async ({ caseNumber }) => ({ kind: 'accepted', caseNumber })),
+      issue: vi.fn(async () => true),
+      confirm: vi.fn(),
+    };
+    const origin = 'https://legal.example';
+    const contactApi = createContactApi(store, {
+      encrypt: async () => ({
+        ciphertext: Buffer.of(1), encryptedKey: Buffer.of(2), iv: Buffer.of(3), tag: Buffer.of(4),
+      }),
+      decrypt: async () => '',
+    }, 'contact-test-only-key'.repeat(2), Date.now, origin);
+    const api = createChatApi({
+      repository: new MemoryChatRepository(),
+      deviceAuth: testDeviceAuth(),
+      aiProvider: new FakeAiProvider(),
+      personaConfig: await loadPersonaConfig(),
+      localMode: true,
+      contactApi,
+      contactWebsiteOrigin: origin,
+    });
+    const request = makeRequest({
+      category: 'privacy_request', message: '相談', replyTo: 'test@example.com', locale: 'ja',
+    }, {
+      path: '/v1/public/contact',
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'Idempotency-Key': randomUUID() },
+    });
+    const preflight = await api.handle({
+      ...request,
+      method: 'OPTIONS',
+      headers: {
+        Origin: origin, 'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type,idempotency-key',
+      },
+    });
+    expect(preflight.statusCode).toBe(204);
+    expect(preflight.headers['access-control-allow-origin']).toBe(origin);
+
+    for (let i = 0; i < 3; i++) {
+      const accepted = await api.handle({
+        ...request, headers: { ...request.headers, 'Idempotency-Key': randomUUID() },
+      });
+      expect(accepted.statusCode).toBe(202);
+      expect(accepted.headers['access-control-allow-origin']).toBe(origin);
+    }
+    const limited = await api.handle(request);
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers['access-control-allow-origin']).toBe(origin);
+    expect(limited.headers['Retry-After']).toBeDefined();
+    expect(store.submit).toHaveBeenCalledTimes(3);
+
+    const rejected = await api.handle({
+      ...request,
+      method: 'OPTIONS',
+      headers: { Origin: 'https://other.example', 'Access-Control-Request-Method': 'POST' },
+    });
+    expect(rejected.statusCode).toBe(403);
+    expect(rejected.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('問い合わせ経路に実ハンドラーを注入した場合、認証済み端末でコード発行・受付・照合できる', async () => {
+    const store: ContactStore = {
+      submit: vi.fn<ContactStore['submit']>(async ({ caseNumber }) => ({ kind: 'accepted', caseNumber })),
+      issue: vi.fn(async () => true),
+      confirm: vi.fn<ContactStore['confirm']>(async () => 'confirmed'),
+    };
+    const contactApi = createContactApi(store, {
+      encrypt: async () => ({
+        ciphertext: Buffer.of(1), encryptedKey: Buffer.of(2), iv: Buffer.of(3), tag: Buffer.of(4),
+      }),
+      decrypt: async () => '',
+    }, 'contact-test-only-key'.repeat(2));
+    const api = createChatApi({
+      repository: new MemoryChatRepository(),
+      deviceAuth: testDeviceAuth(),
+      aiProvider: new FakeAiProvider(),
+      personaConfig: await loadPersonaConfig(),
+      localMode: true,
+      contactApi,
+    });
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: bearer(localDevice, 'android'),
+      'Idempotency-Key': randomUUID(),
+    };
+    const issued = await api.handle(makeRequest({}, {
+      path: '/v1/privacy-request-codes', headers, authenticatedSubject: randomUUID(),
+    }));
+    expect(issued.statusCode).toBe(201);
+    const { requestCode } = JSON.parse(await bodyText(issued.body)) as { requestCode: string };
+    expect(store.issue).toHaveBeenCalledWith(expect.objectContaining({ deviceId: localDevice }));
+
+    const accepted = await api.handle(makeRequest({
+      category: 'privacy_request', message: '削除希望', replyTo: 'test@example.com', requestCode, locale: 'ja',
+    }, { path: '/v1/public/contact', headers }));
+    expect(accepted.statusCode).toBe(202);
+    const { caseNumber } = JSON.parse(await bodyText(accepted.body)) as { caseNumber: string };
+    const confirmed = await api.handle(makeRequest({ caseNumber, requestCode }, {
+      path: '/v1/privacy-request-confirmations', headers, authenticatedSubject: randomUUID(),
+    }));
+    expect(confirmed.statusCode).toBe(200);
+    expect(store.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      deviceId: localDevice, caseNumber,
+    }));
+  });
+
     describe('commercial chat API', () => {
       const firstUser = '57f26d92-1b14-4c80-a591-d085c7d26629';
       const secondUser = 'a4d25b7b-8fde-4dd7-bb5e-afd8a6e20531';
@@ -108,8 +503,18 @@ describe('chat API', () => {
         message: { ...firstTurn.message, text: 'I ordered tea.' },
       };
 
-      async function setup(testOverhead: number | null = 0, planFor?: (subject: string) => Plan, validationUnlimitedChatSubject?: string) {
-        const saved = new Map<string, SavedConversation>();
+      async function setup(
+        testOverhead: number | null = 0,
+        planFor?: (subject: string) => Plan,
+        validationUnlimitedChatSubject?: string,
+        registerPurchase?: (
+          subject: string,
+          purchase: PurchaseReference,
+          salesOpen?: boolean,
+        ) => Promise<void>,
+        readSalesOpen?: () => Promise<boolean | undefined>,
+        assertAllowed: (feature: string) => Promise<void> = async () => {},
+      ) {
         const provider = new FakeAiProvider();
         const repository = new MemoryChatRepository();
         const api = withBearerSubjects(createChatApi({
@@ -120,6 +525,7 @@ describe('chat API', () => {
           localMode: false,
           idempotencySecret: 'test-only-fingerprint-key'.repeat(2),
           commercial: {
+            costGuardSwitches: { assertAllowed },
             ...(validationUnlimitedChatSubject ? { validationUnlimitedChatSubject } : {}),
             ...(testOverhead !== null && { freeChatCost: {
               model: 'gpt-6-luna', inputMicroyenPerByte: 1, outputMicroyenPerToken: 1, overheadMicroyen: testOverhead,
@@ -131,18 +537,24 @@ describe('chat API', () => {
                   sandbox: true, products: { standard: 'standard-id', premium: 'premium-id' },
                 }),
                 plan: async (subject) => planFor(subject),
-                register: async () => { throw new Error('Unexpected purchase registration'); },
+                entitlementForPlatform: async (subject, platform) => {
+                  const plan = planFor(subject);
+                  return {
+                    store: platform === 'android' ? 'google' : 'apple',
+                    plan,
+                    purchaseState: plan === 'free' ? 'none' : 'active',
+                    entitled: plan !== 'free',
+                    expiresAtMs: plan === 'free' ? null : 2_000_000_000_000,
+                    nextChange: { status: 'none' },
+                  };
+                },
+                register: registerPurchase ?? (async () => { throw new Error('Unexpected purchase registration'); }),
+                salesOpen: readSalesOpen ?? (async () => false),
               },
             }),
-            conversations: {
-              load: async (owner, id) => saved.get(`${owner}:${id}`),
-              save: async (owner, id, conversation) => {
-                saved.set(`${owner}:${id}`, conversation);
-              },
-            },
           },
         }));
-        return { api, provider, saved, repository };
+        return { api, provider, repository };
       }
 
       it('通話の公開前は商品を返さず、購入済みの本人の復元と利用権照会を維持する', async () => {
@@ -156,7 +568,139 @@ describe('chat API', () => {
           salesOpen: false, accountBinding: expect.any(String),
         });
         const entitlement = await api.handle(makeRequest(null, { ...auth, path: '/v1/billing/entitlement' }));
-        expect(JSON.parse(await bodyText(entitlement.body))).toEqual({ plan: 'standard' });
+        expect(JSON.parse(await bodyText(entitlement.body))).toEqual({
+          store: 'apple', plan: 'standard', purchaseState: 'active', entitled: true,
+          expiresAtMs: 2_000_000_000_000, nextChange: { status: 'none' },
+        });
+      });
+
+      it('署名済み端末のストアを使い、呼び出し元の認証情報と他ストア申告を信用しない', async () => {
+        const { api } = await setup(5, () => 'standard');
+        const headers = { Authorization: bearer(firstUser, 'android') };
+        const forged = {
+          authenticatedDevice: { deviceId: firstUser, platform: 'ios' as const, expiresAt: 2_000_000_000 },
+        };
+        const entitlement = await api.handle(makeRequest(null, {
+          ...forged, method: 'GET', path: '/v1/billing/entitlement', headers,
+        }));
+        expect(entitlement.statusCode).toBe(200);
+        expect(JSON.parse(await bodyText(entitlement.body))).toMatchObject({ store: 'google', plan: 'standard' });
+        const catalog = await api.handle(makeRequest(null, {
+          ...forged, method: 'GET', path: '/v1/billing/catalog', query: { store: 'apple' }, headers,
+        }));
+        expect(catalog.statusCode).toBe(403);
+        const purchase = await api.handle(makeRequest({ store: 'apple', reference: '12345' }, {
+          ...forged, path: '/v1/billing/purchases',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+        }));
+        expect(purchase.statusCode).toBe(403);
+        const local = await api.handle(makeRequest(null, {
+          ...forged, method: 'GET', path: '/v1/billing/entitlement',
+          headers: { Authorization: bearer(firstUser, 'local') },
+        }));
+        expect(local.statusCode).toBe(403);
+      });
+
+      it('販売停止中の購入 API は販売停止状態をサーバー側検証に渡す', async () => {
+        let registration: {
+          subject: string;
+          purchase: PurchaseReference;
+          salesOpen?: boolean;
+        } | undefined;
+        const register = vi.fn(async (
+          subject: string,
+          purchase: PurchaseReference,
+          salesOpen?: boolean,
+        ) => {
+          registration = { subject, purchase, salesOpen };
+        });
+        const { api } = await setup(5, () => 'free', undefined, register);
+        const response = await api.handle(makeRequest(
+          { store: 'apple', reference: '12345' },
+          {
+            method: 'POST',
+            path: '/v1/billing/purchases',
+            authenticatedSubject: firstUser,
+          },
+        ));
+
+        expect(response.statusCode).toBe(204);
+        expect(register).toHaveBeenCalledOnce();
+        expect(registration).toEqual({
+          subject: firstUser,
+          purchase: { store: 'apple', reference: '12345' },
+          salesOpen: false,
+        });
+      });
+
+      it('sales スイッチが有効な場合だけカタログに商品 ID を返す', async () => {
+        const { api } = await setup(5, () => 'free', undefined, undefined, async () => true);
+        const response = await api.handle(makeRequest(null, {
+          method: 'GET',
+          path: '/v1/billing/catalog',
+          query: { store: 'apple' },
+          authenticatedSubject: firstUser,
+        }));
+
+        expect(response.statusCode).toBe(200);
+        expect(JSON.parse(await bodyText(response.body))).toEqual({
+          salesOpen: true,
+          accountBinding: expect.any(String),
+          products: { standard: 'standard-id', premium: 'premium-id' },
+        });
+      });
+
+      it('sales が on でも活動保証が未実装なら商品を返さず直接購入も拒否する', async () => {
+        const billing = new StoreBilling('test-only-binding-key'.repeat(2));
+        vi.spyOn(billing, 'verify').mockResolvedValue({
+          plan: 'standard', reference: '12345', productId: 'standard-id',
+          purchaseDate: Date.now() - 1_000, expiresAt: Date.now() + 60_000,
+          state: 'active', entitled: true,
+        });
+        const acknowledge = vi.spyOn(billing, 'acknowledge');
+        const send = vi.fn(async (command: unknown) => {
+          if (command instanceof GetCommand && command.input.Key?.pk === 'FEATURE_SWITCH') {
+            return { Item: { switch: 'sales', state: 'on', revision: 'r1' } };
+          }
+          if (command instanceof QueryCommand) return { Items: [] };
+          throw new Error('Unexpected purchase write');
+        });
+        const subscriptions = new SubscriptionRepository(
+          billing, 'subscriptions',
+          {} as ConstructorParameters<typeof SubscriptionRepository>[2],
+          { send } as unknown as ConstructorParameters<typeof SubscriptionRepository>[3],
+        );
+        const { api } = await setup(
+          5, () => 'free', undefined,
+          subscriptions.register.bind(subscriptions), subscriptions.salesOpen.bind(subscriptions),
+        );
+        const catalog = await api.handle(makeRequest(null, {
+          method: 'GET', path: '/v1/billing/catalog',
+          query: { store: 'apple' }, authenticatedSubject: firstUser,
+        }));
+        expect(catalog.statusCode).toBe(200);
+        expect(JSON.parse(await bodyText(catalog.body))).toEqual({
+          salesOpen: false, accountBinding: expect.any(String),
+        });
+        const purchase = await api.handle(makeRequest(
+          { store: 'apple', reference: '12345' },
+          { method: 'POST', path: '/v1/billing/purchases', authenticatedSubject: firstUser },
+        ));
+        expect(purchase.statusCode).toBe(403);
+        expect(acknowledge).not.toHaveBeenCalled();
+        expect(send).toHaveBeenCalledTimes(3);
+      });
+
+      it('sales スイッチが読めない場合はカタログを fail closed にする', async () => {
+        const { api } = await setup(5, () => 'free', undefined, undefined, async () => undefined);
+        const response = await api.handle(makeRequest(null, {
+          method: 'GET',
+          path: '/v1/billing/catalog',
+          query: { store: 'apple' },
+          authenticatedSubject: firstUser,
+        }));
+
+        expect(response.statusCode).toBe(503);
       });
 
       it.each(['standard', 'premium'] as const)('有料の%sは無料枠停止中でも商品としての件数枠なしで利用できる', async (plan) => {
@@ -175,6 +719,27 @@ describe('chat API', () => {
         ]);
       });
 
+      it('停止スイッチが止まっている、または読めない場合は外部 AI を呼ばずに 503 を返す', async () => {
+        const checked: string[] = [];
+        const paused = await setup(null, () => 'standard', undefined, undefined, undefined, async (feature) => {
+          checked.push(feature);
+          if (feature === 'chatPaid') throw new CostGuardError('FEATURE_PAUSED', 503, undefined, 'chatPaid');
+        });
+        const paid = { ...firstTurn, partnerId: 'en_male', voiceType: 'male' };
+        const response = await paused.api.handle(makeRequest(paid, { authenticatedSubject: firstUser }));
+        expect(response.statusCode).toBe(503);
+        expect(JSON.parse(await bodyText(response.body))).toMatchObject({ error: { code: 'FEATURE_PAUSED' } });
+        expect(checked).toEqual(['chatPaid']);
+        expect(paused.provider.generationInputs).toHaveLength(0);
+
+        const unreadable = await setup(null, () => 'free', undefined, undefined, undefined, async () => {
+          throw new Error('read failed');
+        });
+        const failed = await unreadable.api.handle(makeRequest(firstTurn, { authenticatedSubject: firstUser }));
+        expect(failed.statusCode).toBe(503);
+        expect(unreadable.provider.generationInputs).toHaveLength(0);
+      });
+
       it('Standardでは男性ペルソナのみ、Premiumでは女性ペルソナも選択できる', async () => {
         const female = {
           ...firstTurn,
@@ -190,13 +755,13 @@ describe('chat API', () => {
         expect(premium.provider.generationInputs[0]?.model).toBe('gpt-6.2-sol');
       });
 
-      it('端末トークンのない要求、クライアント履歴、廃止したルートを拒否する', async () => {
+      it('トークンを要求し、クライアントの端末内履歴を許可して廃止ルートを拒否する', async () => {
         const { api, provider } = await setup();
         const withoutAuthorization = { 'Content-Type': 'application/json', Accept: 'text/event-stream' };
         expect((await api.handle(makeRequest(firstTurn, { headers: withoutAuthorization }))).statusCode).toBe(401);
         expect((await api.handle(makeRequest(requestBody, {
           authenticatedSubject: firstUser,
-        }))).statusCode).toBe(400);
+        }))).statusCode).toBe(200);
         for (const [method, path] of [
           ['POST', '/v1/sessions/call'],
           ['POST', '/v1/sessions/ephemeral'],
@@ -210,10 +775,10 @@ describe('chat API', () => {
           const response = await api.handle(makeRequest(firstTurn, { method, path, authenticatedSubject: firstUser }));
           expect(response.statusCode, `${method} ${path}`).toBe(404);
         }
-        expect(provider.generationInputs).toHaveLength(0);
+        expect(provider.generationInputs).toHaveLength(1);
       });
 
-      it('reuses saved context only for the same authenticated user', async () => {
+      it('uses only client-supplied context and does not persist conversation history', async () => {
         const { api, provider } = await setup();
         const first = await api.handle(makeRequest(firstTurn, {
           authenticatedSubject: firstUser,
@@ -222,7 +787,14 @@ describe('chat API', () => {
         expect((await api.handle(makeRequest(firstTurn, {
           authenticatedSubject: secondUser,
         }))).statusCode).toBe(200);
-        expect((await api.handle(makeRequest(secondTurn, {
+        const secondWithContext = {
+          ...secondTurn,
+          history: [
+            { role: 'user', text: firstTurn.message.text },
+            { role: 'assistant', text: provider.responseText },
+          ],
+        };
+        expect((await api.handle(makeRequest(secondWithContext, {
           authenticatedSubject: firstUser,
         }))).statusCode).toBe(200);
         expect(provider.generationInputs.map(({ messages }) => messages.map(({ content }) => content)))
@@ -284,12 +856,11 @@ describe('chat API', () => {
       });
 
       it('does not persist unsafe provider output', async () => {
-        const { api, provider, saved } = await setup();
+        const { api, provider } = await setup();
         provider.flaggedText = provider.responseText;
         expect((await api.handle(makeRequest(firstTurn, {
           authenticatedSubject: firstUser,
         }))).statusCode).toBe(422);
-        expect(saved.size).toBe(0);
       });
     });
 
@@ -308,7 +879,7 @@ describe('chat API', () => {
       personaConfig: await loadPersonaConfig(),
       idempotencySecret: 'i'.repeat(32),
       localMode: false,
-      commercial: { conversations: { load: async () => undefined, save: async () => undefined } },
+      commercial: { costGuardSwitches: { assertAllowed: async () => {} } },
     });
     await expect(commercial.authorizeCallSession(token)).rejects.toMatchObject({ statusCode: 503 });
   });
@@ -334,6 +905,8 @@ describe('chat API', () => {
         expect(instructions).toContain(`学習対象言語: ${responseLanguage}`);
         expect(instructions).toContain('別の言語での応答や翻訳を求めても');
         expect(instructions).toContain('学習対象言語だけで必要な範囲を説明');
+        expect(instructions).toContain('利用者の発言冒頭をそのまま繰り返したり');
+        expect(instructions).toContain('確認が必要な場合');
       }
     },
   );
@@ -351,6 +924,8 @@ describe('chat API', () => {
       expect(resolved.instructions).toContain(config.agents.videoCall.instructions);
       expect(resolved.instructions).toContain(config.conversation.modes[conversationMode].instructions);
       expect(resolved.instructions).toContain('通常は1〜2文で簡潔に応答');
+      expect(resolved.instructions).toContain('利用者の発言冒頭をそのまま繰り返したり');
+      expect(resolved.instructions).toContain('確認が必要な場合');
       const chat = resolveConversation(config, {
         ...requestBody,
         learningLanguage: 'en',

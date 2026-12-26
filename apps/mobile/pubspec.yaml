@@ -36,6 +36,8 @@ dependencies:
   permission_handler: ^13.0.2
   sherpa_onnx: 2.0.3
   sqlite3: ^3.5.2
+  unorm_dart: 0.3.4
+  url_launcher: ^6.3.3
   web_socket_channel: ^3.0.3
 
 dev_dependencies:

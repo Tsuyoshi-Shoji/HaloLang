@@ -32,7 +32,7 @@ class _AppState extends State<App> {
     _startup.add(const StartupEvent.requested());
     if (widget.dependencies.isRegistered<LocalDataRetention>()) {
       final retention = widget.dependencies<LocalDataRetention>();
-      // 起動時と、日付が変わった後の復帰時に保存期間切れのデータを削除する。
+      // 起動時と復帰時に期限切れデータの削除を試行する。
       unawaited(retention.runIfDue());
       _lifecycle = AppLifecycleListener(
         onResume: () => unawaited(retention.runIfDue()),

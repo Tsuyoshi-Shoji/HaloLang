@@ -103,6 +103,90 @@ abstract class AppLocalizations {
     Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans'),
   ];
 
+  /// 問い合わせと個人情報請求の画面タイトル
+  ///
+  /// In ja, this message translates to:
+  /// **'お問い合わせ・個人情報の請求'**
+  String get privacyRequestTitle;
+
+  /// 問い合わせと請求コードの案内
+  ///
+  /// In ja, this message translates to:
+  /// **'お問い合わせは外部フォームで受け付けます。フォーム・案内・返信は日本語のみです。個人情報の請求はコードなしでも送れます。端末のサーバー記録の照合にはコード発行後、フォーム送信とこの端末での確認が必要です。'**
+  String get privacyRequestInstructions;
+
+  /// 外部問い合わせフォームを開く
+  ///
+  /// In ja, this message translates to:
+  /// **'問い合わせフォームを開く'**
+  String get privacyRequestOpenForm;
+
+  /// 個人情報請求コードを発行する
+  ///
+  /// In ja, this message translates to:
+  /// **'請求コードを発行'**
+  String get privacyRequestIssueCode;
+
+  /// 一度だけ表示するコードの使用方法
+  ///
+  /// In ja, this message translates to:
+  /// **'コードは今だけ表示されます。フォームに入力してから、この端末で受付番号とコードを確認してください。'**
+  String get privacyRequestCodeInstructions;
+
+  /// 問い合わせ受付番号
+  ///
+  /// In ja, this message translates to:
+  /// **'受付番号'**
+  String get privacyRequestCaseNumber;
+
+  /// 個人情報請求コード
+  ///
+  /// In ja, this message translates to:
+  /// **'請求コード'**
+  String get privacyRequestCode;
+
+  /// 発行元端末から請求を確認する
+  ///
+  /// In ja, this message translates to:
+  /// **'この端末で確認'**
+  String get privacyRequestConfirm;
+
+  /// 端末確認の完了表示
+  ///
+  /// In ja, this message translates to:
+  /// **'端末の確認が完了しました。請求の処理はまだ完了していません。'**
+  String get privacyRequestConfirmed;
+
+  /// 請求確認の入力エラー
+  ///
+  /// In ja, this message translates to:
+  /// **'受付番号と請求コードを確認してください。'**
+  String get privacyRequestInvalid;
+
+  /// 端末認証エラー
+  ///
+  /// In ja, this message translates to:
+  /// **'端末を確認できませんでした。時間をおいて再試行してください。'**
+  String get privacyRequestAuthentication;
+
+  /// 請求コードの発行制限
+  ///
+  /// In ja, this message translates to:
+  /// **'発行回数の上限に達しました。時間をおいて再試行してください。'**
+  String get privacyRequestRateLimited;
+
+  /// 請求確認の競合エラー
+  ///
+  /// In ja, this message translates to:
+  /// **'処理が競合しました。入力内容を確認してください。'**
+  String get privacyRequestConflict;
+
+  /// 問い合わせ機能またはブラウザー起動の障害
+  ///
+  /// In ja, this message translates to:
+  /// **'利用できません。時間をおいて再試行してください。'**
+  String get privacyRequestUnavailable;
+
   /// 職業選択：一般事務・営業事務
   ///
   /// In ja, this message translates to:
@@ -271,17 +355,11 @@ abstract class AppLocalizations {
   /// **'未設定'**
   String get settingNotSet;
 
-  /// 職業と生年月日の任意入力と端末内保存の案内
+  /// 職業の任意入力と端末内保存、サーバー送信条件の案内
   ///
   /// In ja, this message translates to:
-  /// **'職業と生年月日は任意です。端末に保存します。職業は、職業別シナリオを使うときだけ職業の種類をサーバーへ送信します。生年月日は外部へ送信しません。'**
+  /// **'職業は任意です。端末に保存します。職業別シナリオを使うときだけ職業の種類をサーバーへ送信します。'**
   String get settingPersonalDetailsNotice;
-
-  /// 生年月日の選択を解除するボタン
-  ///
-  /// In ja, this message translates to:
-  /// **'生年月日を消去'**
-  String get settingClearBirthDate;
 
   /// 通話設定は保存されるが機能は未実装であることの案内
   ///
@@ -289,10 +367,10 @@ abstract class AppLocalizations {
   /// **'通話の字幕・翻訳と、通話後の振り返り設定を変更できます。'**
   String get settingCallFeaturesUnavailable;
 
-  /// 通話後の振り返りの予定と現時点では未実装であることの説明
+  /// 通話フィードバックの発話テキストの一時収集、送信先、結果の保存と削除の説明
   ///
   /// In ja, this message translates to:
-  /// **'オンにすると、通話中のあなたの発話テキストを一時的に保持し、通話終了後に外部AIへ送ってその日の通話フィードバックを更新します。会話内容は保存せず、サーバーにはフィードバック結果のみ保存します。字幕の設定にかかわらず発話テキストを扱います。'**
+  /// **'オンにすると、字幕の設定にかかわらず、通話中のあなたの確定した発話テキストを端末のメモリに一時保持します。通話終了後にOpenAIへ送って振り返りを生成し、結果のみ端末に保存します。分析用の発話は保存しません。オフにすると分析用の一時入力を破棄します。結果は履歴から削除できます。'**
   String get settingFeedbackExplanation;
 
   /// 通話後の振り返り設定を有効にする確認ボタン
@@ -427,12 +505,6 @@ abstract class AppLocalizations {
   /// **'開発用の暫定文書です。正式版の公開時には改めて同意を確認します。'**
   String get termsDraftNotice;
 
-  /// 利用条件への同意前に行う18歳以上の自己申告
-  ///
-  /// In ja, this message translates to:
-  /// **'私は18歳以上です。'**
-  String get termsAdultConfirmation;
-
   /// 利用規約またはプライバシーポリシーが空または読み込み失敗
   ///
   /// In ja, this message translates to:
@@ -541,6 +613,12 @@ abstract class AppLocalizations {
   /// **'学習カレンダー'**
   String get calendarTitle;
 
+  /// ボトムナビゲーションのカレンダー項目
+  ///
+  /// In ja, this message translates to:
+  /// **'カレンダー'**
+  String get calendarNavigationLabel;
+
   /// カレンダーを前月に移動するボタン
   ///
   /// In ja, this message translates to:
@@ -580,7 +658,7 @@ abstract class AppLocalizations {
   /// 日別チャットフィードバック生成前の明示確認
   ///
   /// In ja, this message translates to:
-  /// **'この日に送信したチャットのうち、サーバーに保持されている直近の発言を外部AIへ送信し、フィードバックを生成します。フィードバック結果はサーバーに保存されます。元のチャット履歴は別に保存されます。'**
+  /// **'この日のチャットで送信した、端末に保存されている直近のあなたの発言を OpenAI に送信し、フィードバックを生成します。結果は端末に保存され、この画面で削除できます。'**
   String get calendarChatFeedbackConsent;
 
   /// 選択した種類の日別フィードバックを削除する操作
@@ -606,6 +684,12 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'通話フィードバックを保存できませんでした。通話画面で再試行してください。'**
   String get calendarCallFeedbackFailed;
+
+  /// 終了した通話のフィードバックに必要な発話が不足した場合
+  ///
+  /// In ja, this message translates to:
+  /// **'通話の発言が足りないため、振り返りを作成できませんでした。'**
+  String get callFeedbackInsufficient;
 
   /// 設定画面タイトル
   ///
@@ -846,12 +930,6 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'職業'**
   String get mockOccupation;
-
-  /// プロフィールの生年月日項目
-  ///
-  /// In ja, this message translates to:
-  /// **'生年月日'**
-  String get mockBirthDate;
 
   /// 職業の選択肢
   ///
@@ -1141,6 +1219,12 @@ abstract class AppLocalizations {
   /// **'マイクをミュート'**
   String get videoCallMicMute;
 
+  /// 現在の発話を確定してAIへ送信し、マイクをミュートする操作
+  ///
+  /// In ja, this message translates to:
+  /// **'発話を送信してミュート'**
+  String get videoCallSendTurnAndMute;
+
   /// マイクを有効にする操作
   ///
   /// In ja, this message translates to:
@@ -1174,7 +1258,7 @@ abstract class AppLocalizations {
   /// 検証ユーザー限定の Qwen 通話を始める前の送信先・安全性検査・保存の告知
   ///
   /// In ja, this message translates to:
-  /// **'検証用の通話です。あなたの音声はPC上の検証用中継を経由して、応答生成のため Alibaba Cloud Model Studio（Qwen、シンガポール）へ送信されます。AIの応答音声は、再生前に Amazon Transcribe（東京）で文字起こしし、OpenAI で安全性を検査します。合格した応答だけを再生し、字幕は音声と一致した場合だけ表示します。HaloLang の中継は音声と会話内容を保存しません（各サービスでの取り扱いは各社の条件に従います）。同意は端末に保存され、重要な内容が変更された場合は再確認します。'**
+  /// **'検証用の通話です。マイクがオンの間、音声はPC上の検証用中継を経由して Alibaba Cloud Model Studio（Qwen Realtime、シンガポール）へ送信され、話し終わりを自動検出します。ミュートすると音声の送信を停止します。Qwenの入力文字起こしをOpenAI Moderationで検査し、合格した場合のみ応答を生成します。AIの応答テキストも再生前に検査し、合格した応答音声全体を再生します。HaloLang の中継は音声と会話内容を保存しません（各サービスでの取り扱いは各社の条件に従います）。同意は端末に保存され、重要な内容が変更された場合は再確認します。'**
   String get videoCallQwenValidationNotice;
 
   /// 端末内音声処理とテキスト送信・履歴保存の説明
@@ -1837,6 +1921,12 @@ abstract class AppLocalizations {
   /// **'購入'**
   String get mockPurchase;
 
+  /// 契約中の有料プランを別の有料プランに変更するボタン。購入とは区別する
+  ///
+  /// In ja, this message translates to:
+  /// **'このプランに変更'**
+  String get subscriptionChangePlan;
+
   /// 購入復元の操作
   ///
   /// In ja, this message translates to:
@@ -1848,6 +1938,42 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'サブスクリプションは自動更新されます。自動更新の停止は、App Store または Google Play の定期購入設定から行います。購入の復元では端末の会話履歴は復元されません。'**
   String get mockRenewalNotice;
+
+  /// 購入元ストアの定期購入管理画面を開く操作
+  ///
+  /// In ja, this message translates to:
+  /// **'ストアで定期購入を管理'**
+  String get subscriptionManageInStore;
+
+  /// 購入元ストアの返金案内を開く操作
+  ///
+  /// In ja, this message translates to:
+  /// **'ストアに返金を申請'**
+  String get subscriptionRequestRefund;
+
+  /// 外部ページを開く前に利用者へ表示する遷移先URL
+  ///
+  /// In ja, this message translates to:
+  /// **'遷移先: {url}'**
+  String subscriptionExternalDestination(String url);
+
+  /// 返金の判断主体と返金を保証しないことの案内
+  ///
+  /// In ja, this message translates to:
+  /// **'返金の可否は購入元ストアが法令と各ストアの手続きに基づいて判断します。返金を保証するものではありません。'**
+  String get subscriptionRefundNotice;
+
+  /// アプリや端末データの削除は解約にならないことの案内
+  ///
+  /// In ja, this message translates to:
+  /// **'アプリを削除したり端末内のデータを消去したりしても、サブスクリプションは解約されません。'**
+  String get subscriptionDeletionNotice;
+
+  /// 外部ページを開けない場合の具体的なブラウザー操作案内
+  ///
+  /// In ja, this message translates to:
+  /// **'ページを開けませんでした。上に表示されたURLをコピーしてブラウザーで開き、定期購入の停止または返金申請の案内に従ってください。'**
+  String get subscriptionStoreOpenFailed;
 
   /// 法定表記画面タイトル
   ///
@@ -1963,6 +2089,12 @@ abstract class AppLocalizations {
   /// **'{price}／月'**
   String subscriptionMonthlyPrice(String price);
 
+  /// ストアの3日間無料体験と終了後の料金の案内
+  ///
+  /// In ja, this message translates to:
+  /// **'対象者には3日間の無料体験が適用されます。体験終了後は表示の月額で自動更新されます。適用資格はストアが判定します。'**
+  String get subscriptionTrialNotice;
+
   /// ストアからの復元通知を待っている場合
   ///
   /// In ja, this message translates to:
@@ -1978,7 +2110,7 @@ abstract class AppLocalizations {
   /// 振り返り生成前の明示確認
   ///
   /// In ja, this message translates to:
-  /// **'このチャットに保存された直近のあなたの発言を OpenAI に送信して分析します。結果はサーバーに保存され、この画面またはチャットの削除で消せます。振り返りの生成には、チャットとは別の日次枠があります。'**
+  /// **'このチャットに端末内で保存された直近のあなたの発言を OpenAI に送信して分析します。結果は端末に保存され、この画面またはチャットの削除で消せます。振り返りの生成には、チャットとは別の日次枠があります。'**
   String get feedbackConsent;
 
   /// 振り返りのみを削除する場合の確認
@@ -2016,6 +2148,30 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'{hint, select, varyVocabulary{同じ意味を別の単語でも表現してみましょう。} addReason{理由を一言添えてみましょう。} shorterSentences{長い文を短い文に分けてみましょう。} checkGrammar{主語と動詞の関係を確認してみましょう。} other{相手にも質問を返してみましょう。}}'**
   String feedbackPracticeHint(String hint);
+
+  /// 今回の会話で見られた強みの見出し
+  ///
+  /// In ja, this message translates to:
+  /// **'今回見られた強み'**
+  String get feedbackStrength;
+
+  /// 次の会話で試す具体的な行動の見出し
+  ///
+  /// In ja, this message translates to:
+  /// **'次に試すこと'**
+  String get feedbackNextStep;
+
+  /// フィードバックの根拠となった個別発言番号
+  ///
+  /// In ja, this message translates to:
+  /// **'根拠となった発言 {messageIndex}'**
+  String feedbackEvidenceMessage(int messageIndex);
+
+  /// 日次通話フィードバックの根拠となった通話・発言番号
+  ///
+  /// In ja, this message translates to:
+  /// **'通話 {sessionIndex} の発言 {messageIndex}'**
+  String feedbackEvidenceCallMessage(int sessionIndex, int messageIndex);
 
   /// 問い合わせの入力内容が不正な場合
   ///
@@ -2532,6 +2688,126 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'選択しない'**
   String get occupationNotSelected;
+
+  /// 外部AI処理の同意画面の見出し
+  ///
+  /// In ja, this message translates to:
+  /// **'外部AIによる処理について'**
+  String get externalAiConsentTitle;
+
+  /// 同意画面の暫定文書である旨の注記
+  ///
+  /// In ja, this message translates to:
+  /// **'開発用の暫定文書です。正式版の公開時には改めて同意を確認します。'**
+  String get externalAiConsentDraftNotice;
+
+  /// 外部AI処理の説明の導入文
+  ///
+  /// In ja, this message translates to:
+  /// **'HaloLangのAI会話機能は、入力した内容を外部のAIサービスへ送信して処理します。HaloLangは送信内容を学習や品質改善に利用しません。外部のAIサービスでの取扱いは、プライバシーポリシーをご確認ください。'**
+  String get externalAiConsentIntro;
+
+  /// 同意画面：チャットの見出し
+  ///
+  /// In ja, this message translates to:
+  /// **'チャット'**
+  String get externalAiConsentChatTitle;
+
+  /// 同意画面：チャットで送信する内容・処理先・目的
+  ///
+  /// In ja, this message translates to:
+  /// **'チャット本文と会話の文脈を、HaloLangのサーバー経由でOpenAIへ一時的に送信し、安全性の確認と応答の生成に使用します。'**
+  String get externalAiConsentChatBody;
+
+  /// 同意画面：音声通話の見出し
+  ///
+  /// In ja, this message translates to:
+  /// **'音声通話（提供時）'**
+  String get externalAiConsentCallTitle;
+
+  /// 同意画面：音声通話で送信する内容・処理先・目的
+  ///
+  /// In ja, this message translates to:
+  /// **'マイク音声をAWS上の中継を経由してQwen Realtimeへ送信し、音声認識・応答生成・音声合成に使用します。文字起こしとAIの応答は、OpenAIで安全性を確認します。カメラ映像は送信しません。'**
+  String get externalAiConsentCallBody;
+
+  /// 同意画面：会話の振り返りの見出し
+  ///
+  /// In ja, this message translates to:
+  /// **'会話の振り返り'**
+  String get externalAiConsentFeedbackTitle;
+
+  /// 同意画面：振り返り生成で送信する内容と目的
+  ///
+  /// In ja, this message translates to:
+  /// **'振り返りを作成するとき、会話の発話テキストをHaloLangのサーバー経由でOpenAIへ一時的に送信し、安全性の確認と振り返りの生成に使用します。'**
+  String get externalAiConsentFeedbackBody;
+
+  /// 同意画面：保存・保持の見出し
+  ///
+  /// In ja, this message translates to:
+  /// **'保存と保持'**
+  String get externalAiConsentHandlingTitle;
+
+  /// 同意画面：会話本文の保存と外部事業者の保持
+  ///
+  /// In ja, this message translates to:
+  /// **'会話本文はHaloLangのサーバーに履歴として保存しません。外部のAIサービスは、不正利用の監視などのため一定期間データを保持する場合があります。詳しくはプライバシーポリシーをご確認ください。'**
+  String get externalAiConsentHandlingBody;
+
+  /// 同意画面：同意しない場合の見出し
+  ///
+  /// In ja, this message translates to:
+  /// **'同意しない場合'**
+  String get externalAiConsentDeclineTitle;
+
+  /// 同意画面：拒否時の影響と後から同意できる旨
+  ///
+  /// In ja, this message translates to:
+  /// **'同意しなくてもアプリは利用できますが、チャット・音声通話・振り返りなどAIを使う機能は利用できません。これらの機能を開始するときに、あらためて同意できます。'**
+  String get externalAiConsentDeclineBody;
+
+  /// 同意画面：同意ボタン
+  ///
+  /// In ja, this message translates to:
+  /// **'同意する'**
+  String get externalAiConsentAccept;
+
+  /// 同意画面：同意しないで進むボタン
+  ///
+  /// In ja, this message translates to:
+  /// **'同意しないで進む'**
+  String get externalAiConsentDecline;
+
+  /// 同意画面（機能から開いた場合）：同意せずに閉じるボタン
+  ///
+  /// In ja, this message translates to:
+  /// **'同意しないで戻る'**
+  String get externalAiConsentClose;
+
+  /// 同意・拒否の保存に失敗した場合
+  ///
+  /// In ja, this message translates to:
+  /// **'回答を保存できませんでした。もう一度お試しください。'**
+  String get externalAiConsentSaveFailed;
+
+  /// チャット・通話から外部AI同意画面を開くボタン
+  ///
+  /// In ja, this message translates to:
+  /// **'外部AI処理の説明を確認する'**
+  String get externalAiConsentOpen;
+
+  /// チャット：外部AI処理への同意がないため送信できない場合
+  ///
+  /// In ja, this message translates to:
+  /// **'チャットを使うには、外部AIによる処理への同意が必要です。'**
+  String get chatExternalAiConsentRequired;
+
+  /// 通話：外部AI処理への同意がないため開始できない場合
+  ///
+  /// In ja, this message translates to:
+  /// **'通話を使うには、外部AIによる処理への同意が必要です。'**
+  String get videoCallExternalAiConsentRequired;
 }
 
 class _AppLocalizationsDelegate

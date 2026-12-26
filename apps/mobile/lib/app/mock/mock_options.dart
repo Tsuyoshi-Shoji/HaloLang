@@ -5,8 +5,6 @@ export 'package:halolang/core/models/learning_preferences.dart'
     show LearningLanguage, ConversationMode;
 export 'package:halolang/core/presentation/learning_preferences_presentation.dart';
 
-final mockSampleBirthDate = DateTime(1995, 1, 1);
-
 enum MockPlan { free, standard, premium }
 
 extension PlanPresentation on MockPlan {

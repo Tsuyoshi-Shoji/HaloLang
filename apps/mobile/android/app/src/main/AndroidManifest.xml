@@ -1,9 +1,14 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- flutter_sound_core 9.30.0 が実在しない権限名（Java 定数名の文字列）を宣言するため、統合 Manifest から除外する。 -->
+    <uses-permission
+        android:name="Manifest.permission.CAPTURE_AUDIO_OUTPUT"
+        tools:node="remove" />
     <application
         android:label="halolang"
         android:name="${applicationName}"

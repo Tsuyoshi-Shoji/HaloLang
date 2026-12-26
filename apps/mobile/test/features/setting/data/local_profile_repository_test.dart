@@ -21,7 +21,6 @@ void main() {
       learningLanguage: LearningLanguage.ko,
       conversationMode: ConversationMode.business,
       occupation: null,
-      birthDate: null,
     );
     expect(await repository.save(profile), isA<Success<void>>());
     expect(storage.writeCount, 1);
@@ -47,7 +46,6 @@ void main() {
       learningLanguage: LearningLanguage.en,
       conversationMode: ConversationMode.daily,
       occupation: null,
-      birthDate: null,
     );
     await repository.save(profile);
     storage.failWrites = true;
@@ -57,7 +55,6 @@ void main() {
         learningLanguage: LearningLanguage.ja,
         conversationMode: ConversationMode.daily,
         occupation: null,
-        birthDate: null,
       )),
       isA<Failure<void>>(),
     );
@@ -72,7 +69,6 @@ void main() {
       learningLanguage: LearningLanguage.en,
       conversationMode: ConversationMode.daily,
       occupation: null,
-      birthDate: null,
     );
     final photo = base64Encode(
       image.encodeJpg(image.Image(width: 4, height: 4)),
@@ -91,30 +87,27 @@ void main() {
     expect((await repository.loadPhoto() as Success<String?>).value, isNull);
   });
 
-  test('任意の職業と生年月日を保存したとき、再読込と消去ができる', () async {
-    final storage = TestSecureStorage();
+  test('復元した生年月日は削除し、以後も保存しない', () async {
+    final storage = TestSecureStorage()
+      ..values[LocalProfileRepository.profileKey] =
+          '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily","occupation":"student","birthDate":"2000-02-29"}';
     final repository = LocalProfileRepository(SecureSettingsStore(storage));
     final profile = (
       displayName: '名前',
       learningLanguage: LearningLanguage.en,
       conversationMode: ConversationMode.daily,
       occupation: Occupation.student,
-      birthDate: DateTime(2000, 2, 29),
     );
-    expect(await repository.save(profile), isA<Success<void>>());
     expect((await repository.load() as Success<Profile?>).value, profile);
-    final cleared = (
-      displayName: profile.displayName,
-      learningLanguage: profile.learningLanguage,
-      conversationMode: profile.conversationMode,
-      occupation: null,
-      birthDate: null,
-    );
-    expect(await repository.save(cleared), isA<Success<void>>());
-    expect((await repository.load() as Success<Profile?>).value, cleared);
     final saved = storage.values[LocalProfileRepository.profileKey] ?? '';
     expect(saved, isNot(contains('birthDate')));
-    expect(saved, isNot(contains('occupation')));
+    expect(saved, contains('"occupation":"student"'));
+
+    expect(await repository.save(profile), isA<Success<void>>());
+    expect(
+      storage.values[LocalProfileRepository.profileKey],
+      isNot(contains('birthDate')),
+    );
   });
 
   test('旧形式のプロフィールは追加項目を未設定として読み込む', () async {
@@ -123,8 +116,34 @@ void main() {
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
     final repository = LocalProfileRepository(SecureSettingsStore(storage));
     final profile = (await repository.load() as Success<Profile?>).value;
-    expect(profile?.birthDate, isNull);
     expect(profile?.occupation, isNull);
+  });
+
+  test('不正な旧生年月日もプロフィールを拒否せず、復元中に削除する', () async {
+    final storage = TestSecureStorage()
+      ..values[LocalProfileRepository.profileKey] =
+          '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily","birthDate":"2023-02-29"}';
+    final repository = LocalProfileRepository(SecureSettingsStore(storage));
+    final profile = (await repository.load() as Success<Profile?>).value;
+    expect(profile?.displayName, '名前');
+    expect(
+      storage.values[LocalProfileRepository.profileKey],
+      isNot(contains('birthDate')),
+    );
+  });
+
+  test('旧生年月日の削除に失敗したとき、プロフィールを読み込まず保存状態を保つ', () async {
+    const raw =
+        '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily","birthDate":"2000-02-29"}';
+    final storage = TestSecureStorage()
+      ..values[LocalProfileRepository.profileKey] = raw
+      ..failWrites = true;
+    final repository = LocalProfileRepository(SecureSettingsStore(storage));
+    expect(
+      (await repository.load() as Failure<Profile?>).kind,
+      FailureKind.storage,
+    );
+    expect(storage.values[LocalProfileRepository.profileKey], raw);
   });
 
   test('新しい職業コードは保存後に読み戻せる', () async {
@@ -136,7 +155,6 @@ void main() {
         learningLanguage: LearningLanguage.en,
         conversationMode: ConversationMode.daily,
         occupation: occupation,
-        birthDate: null,
       );
       expect(await repository.save(profile), isA<Success<void>>());
       final saved = jsonDecode(
@@ -195,9 +213,6 @@ void main() {
         field: '',
       }),
     for (final details in [
-      {'birthDate': '2023-02-29'},
-      {'birthDate': 'invalid'},
-      {'birthDate': 123},
       {'occupation': 'unknown'},
     ])
       jsonEncode({

@@ -1,6 +1,6 @@
 import 'package:halolang/core/errors/result.dart';
 
-enum StartupStep { tutorial, terms, initialSettings, home }
+enum StartupStep { tutorial, terms, externalAiConsent, initialSettings, home }
 
 abstract interface class StartupRepository {
   Future<Result<bool>> loadTutorialCompleted();

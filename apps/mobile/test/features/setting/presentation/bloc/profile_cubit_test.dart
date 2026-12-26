@@ -21,7 +21,6 @@ void main() {
     learningLanguage: LearningLanguage.en,
     conversationMode: ConversationMode.daily,
     occupation: null,
-    birthDate: null,
   );
   const loaded = ProfileState(
     status: OperationStatus.success,

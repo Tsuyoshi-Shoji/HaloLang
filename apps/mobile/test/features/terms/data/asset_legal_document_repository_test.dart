@@ -9,13 +9,13 @@ import '../../../support/startup_test_support.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const ageRequirementByLanguage = {
-    'ja': '18歳以上',
-    'en': '18 or older',
-    'zh': '18周岁',
-    'ko': '18세 이상',
+  const allAgesByLanguage = {
+    'ja': '全年齢',
+    'en': 'all ages',
+    'zh': '所有年龄段',
+    'ko': '모든 연령',
   };
-  for (final entry in ageRequirementByLanguage.entries) {
+  for (final entry in allAgesByLanguage.entries) {
     test('${entry.key}の同梱文書を読むとき、対象年齢と暫定バージョンが取得できる', () async {
       final code = entry.key;
       final result = await AssetLegalDocumentRepository(rootBundle).load(code);
@@ -28,6 +28,14 @@ void main() {
       expect(documents.version, currentLegalVersion);
       expect(documents.terms, contains(entry.value));
       expect(documents.privacy, contains(entry.value));
+      expect(documents.privacy, contains('180'));
+      expect(documents.terms, contains('900'));
+      expect(documents.terms, contains('Qwen Realtime'));
+      expect(documents.privacy, contains('Qwen Realtime'));
+      expect(documents.terms, isNot(contains('930')));
+      expect(documents.terms, isNot(contains('Cognito')));
+      expect(documents.privacy, isNot(contains('Cognito')));
+      expect(documents.privacy, isNot(contains('OpenAI Realtime API')));
     });
   }
 

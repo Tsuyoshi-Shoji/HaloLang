@@ -57,6 +57,28 @@ Parameters:
   StoreBillingSecretArn:
     Type: String
     Default: ''
+  PlanChangeIntentTtlMs:
+    Type: String
+    Default: ''
+    Description: プラン変更許可の期限（ミリ秒）。未設定時は発行しない
+    AllowedPattern: '|[1-9][0-9]*'
+  EnableSalesAdmin:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  EnableContactApi:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  ContactDataKeyArn:
+    Type: String
+    Default: ''
+    Description: 問い合わせ本文を暗号化する既存KMSキーのARN。問い合わせAPI有効時に必須
+  ContactWebsiteOrigin:
+    Type: String
+    Default: ''
+    Description: CORSで許可する公開問い合わせサイトのHTTPS origin（パスなし）
+    AllowedPattern: '|https://[A-Za-z0-9.-]+(:[0-9]{1,5})?'
   FeedbackDailyLimit:
     Type: Number
     Default: 0
@@ -65,6 +87,15 @@ Parameters:
 
 Conditions:
   HasStoreBilling: !Not [!Equals [!Ref StoreBillingSecretArn, '']]
+  HasPlanChangeIntentTtl: !Not [!Equals [!Ref PlanChangeIntentTtlMs, '']]
+  HasSalesAdmin: !Equals [!Ref EnableSalesAdmin, 'true']
+  HasContactApi: !And
+    - !Equals [!Ref EnableContactApi, 'true']
+    - !Not [!Equals [!Ref ContactDataKeyArn, '']]
+    - !Not [!Equals [!Ref ContactWebsiteOrigin, '']]
+  HasContactAdmin: !And
+    - !Condition HasSalesAdmin
+    - !Condition HasContactApi
   HasAppleAppAttest: !Not [!Equals [!Ref AppleAppId, '']]
   HasPlayIntegrity: !Not [!Equals [!Ref GooglePlayPackageName, '']]
   HasPlayIntegrityCertDigests: !And
@@ -93,6 +124,17 @@ Rules:
     Assertions:
       - Assert: !Not [!Equals [!Ref PlayIntegritySecretArn, '']]
         AssertDescription: GooglePlayPackageName を指定する場合は PlayIntegritySecretArn も指定してください。
+  ContactApiDataKeyRequired:
+    RuleCondition: !Equals [!Ref EnableContactApi, 'true']
+    Assertions:
+      - Assert: !Not [!Equals [!Ref ContactDataKeyArn, '']]
+        AssertDescription: 問い合わせAPIを有効にする場合は ContactDataKeyArn が必要です。
+      - Assert: !Not [!Equals [!Ref ContactWebsiteOrigin, '']]
+        AssertDescription: 問い合わせAPIを有効にする場合は ContactWebsiteOrigin が必要です。
+  ContactApiReleaseBlocked:
+    Assertions:
+      - Assert: !Equals [!Ref EnableContactApi, 'false']
+        AssertDescription: 通知・監視の準備と受入が完了するまで問い合わせAPIは有効化できません。
 
 Resources:
   ChatStateTable:
@@ -107,6 +149,8 @@ Resources:
         - AttributeName: workQueue
           AttributeType: S
         - AttributeName: workOrder
+          AttributeType: S
+        - AttributeName: purchaseLookup
           AttributeType: S
       KeySchema:
         - AttributeName: pk
@@ -128,6 +172,459 @@ Resources:
           Projection:
             ProjectionType: INCLUDE
             NonKeyAttributes: [reportId, requestId, reason, createdAt, ttlAt]
+        - IndexName: PurchaseLookupIndex
+          KeySchema:
+            - AttributeName: purchaseLookup
+              KeyType: HASH
+            - AttributeName: sk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: KEYS_ONLY
+
+  FeatureSwitchTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+
+  # 原価保護（CostGuard）の停止スイッチ・原価台帳・監査。販売スイッチ（FeatureSwitchTable）とは書式が異なるため分ける。
+  # 初回作成直後は空で、全 AI 機能が停止扱い（fail closed）。責任者が手動で必要な機能だけを開く。
+  CostGuardTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttlAt
+        Enabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  PurchaseDataKey:
+    Type: AWS::KMS::Key
+    Condition: HasStoreBilling
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub '${AWS::StackName} subscription reference encryption'
+      EnableKeyRotation: true
+      KeySpec: SYMMETRIC_DEFAULT
+      KeyUsage: ENCRYPT_DECRYPT
+
+  PurchaseDataKeyAlias:
+    Type: AWS::KMS::Alias
+    Condition: HasStoreBilling
+    Properties:
+      AliasName: !Sub 'alias/${AWS::StackName}-purchase-data'
+      TargetKeyId: !Ref PurchaseDataKey
+
+  SalesAdminUserPool:
+    Type: AWS::Cognito::UserPool
+    Condition: HasSalesAdmin
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      MfaConfiguration: 'ON'
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: admin_only
+            Priority: 1
+
+  SalesAdminUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: HasSalesAdmin
+    Properties:
+      UserPoolId: !Ref SalesAdminUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      AccessTokenValidity: 15
+      IdTokenValidity: 15
+      RefreshTokenValidity: 1
+      EnableTokenRevocation: true
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+
+  SalesAdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: HasSalesAdmin
+    Properties:
+      UserPoolId: !Ref SalesAdminUserPool
+      GroupName: sales-admin
+
+  ContactAdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: HasContactAdmin
+    Properties:
+      UserPoolId: !Ref SalesAdminUserPool
+      GroupName: contact-admin
+
+  SalesAdminLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: HasSalesAdmin
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-sales-admin'
+      RetentionInDays: 90
+
+  SalesAdminFunction:
+    Type: AWS::Serverless::Function
+    Condition: HasSalesAdmin
+    DependsOn: SalesAdminLogGroup
+    Properties:
+      CodeUri: dist
+      FunctionName: !Sub '${AWS::StackName}-sales-admin'
+      Handler: sales-admin-lambda.handler
+      Runtime: nodejs24.x
+      MemorySize: 256
+      Timeout: 15
+      Environment:
+        Variables:
+          FEATURE_SWITCHES_TABLE: !Ref FeatureSwitchTable
+          ADMIN_ISSUER: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${SalesAdminUserPool}'
+          ADMIN_CLIENT_ID: !Ref SalesAdminUserPoolClient
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:Query
+                - dynamodb:PutItem
+              Resource: !GetAtt FeatureSwitchTable.Arn
+              Condition:
+                ForAllValues:StringEquals:
+                  dynamodb:LeadingKeys: ['FEATURE_SWITCH', 'AUDIT#sales']
+
+  ContactAdminLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: HasContactAdmin
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-contact-admin'
+      RetentionInDays: 90
+
+  ContactAdminFunction:
+    Type: AWS::Serverless::Function
+    Condition: HasContactAdmin
+    DependsOn: ContactAdminLogGroup
+    Properties:
+      CodeUri: dist
+      FunctionName: !Sub '${AWS::StackName}-contact-admin'
+      Handler: contact-admin-lambda.handler
+      Runtime: nodejs24.x
+      MemorySize: 512
+      Timeout: 30
+      Environment:
+        Variables:
+          DYNAMODB_TABLE: !Ref ChatStateTable
+          CONTACT_DATA_KEY_ARN: !Ref ContactDataKeyArn
+          CONTACT_ADMIN_ISSUER: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${SalesAdminUserPool}'
+          CONTACT_ADMIN_CLIENT_ID: !Ref SalesAdminUserPoolClient
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:Query
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+                - dynamodb:TransactWriteItems
+              Resource:
+                - !GetAtt ChatStateTable.Arn
+                - !Sub '${ChatStateTable.Arn}/index/OperationsQueue'
+            - Effect: Allow
+              Action: [kms:Decrypt]
+              Resource: !Ref ContactDataKeyArn
+
+  SalesAdminGateway:
+    Type: AWS::Serverless::Api
+    Condition: HasSalesAdmin
+    Properties:
+      StageName: api
+      EndpointConfiguration: REGIONAL
+      FailOnWarnings: true
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          DataTraceEnabled: false
+          MetricsEnabled: true
+          ThrottlingRateLimit: 2
+          ThrottlingBurstLimit: 5
+      DefinitionBody:
+        openapi: '3.0.1'
+        info:
+          title: !Sub '${AWS::StackName}-sales-admin'
+          version: '1.0'
+        paths:
+          /v1/admin/sales:
+            get:
+              responses:
+                '200': { description: 販売スイッチ状態 }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${SalesAdminFunction.Arn}/invocations'
+            post:
+              responses:
+                '200': { description: 監査付き販売スイッチ変更 }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${SalesAdminFunction.Arn}/invocations'
+          /v1/admin/sales/audit:
+            get:
+              responses:
+                '200': { description: 販売スイッチ監査履歴 }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${SalesAdminFunction.Arn}/invocations'
+          /v1/admin/contacts: !If
+            - HasContactAdmin
+            - get:
+                responses:
+                  '200': { description: 問い合わせケース一覧 }
+                x-amazon-apigateway-integration:
+                  type: aws_proxy
+                  httpMethod: POST
+                  uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ContactAdminFunction.Arn}/invocations'
+            - !Ref AWS::NoValue
+          /v1/admin/contacts/{caseNumber}: !If
+            - HasContactAdmin
+            - parameters:
+                - name: caseNumber
+                  in: path
+                  required: true
+                  schema: { type: string }
+              get:
+                responses:
+                  '200': { description: 問い合わせケース詳細 }
+                x-amazon-apigateway-integration:
+                  type: aws_proxy
+                  httpMethod: POST
+                  uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ContactAdminFunction.Arn}/invocations'
+              delete:
+                responses:
+                  '200': { description: 問い合わせケース削除 }
+                x-amazon-apigateway-integration:
+                  type: aws_proxy
+                  httpMethod: POST
+                  uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ContactAdminFunction.Arn}/invocations'
+            - !Ref AWS::NoValue
+          /v1/admin/contacts/{caseNumber}/{action}: !If
+            - HasContactAdmin
+            - parameters:
+                - name: caseNumber
+                  in: path
+                  required: true
+                  schema: { type: string }
+                - name: action
+                  in: path
+                  required: true
+                  schema: { type: string }
+              get:
+                responses:
+                  '200': { description: 問い合わせケース追加情報 }
+                x-amazon-apigateway-integration:
+                  type: aws_proxy
+                  httpMethod: POST
+                  uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ContactAdminFunction.Arn}/invocations'
+              post:
+                responses:
+                  '200': { description: 問い合わせケース処理結果 }
+                x-amazon-apigateway-integration:
+                  type: aws_proxy
+                  httpMethod: POST
+                  uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ContactAdminFunction.Arn}/invocations'
+            - !Ref AWS::NoValue
+
+  SalesAdminGatewayInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasSalesAdmin
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref SalesAdminFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${SalesAdminGateway}/api/*/v1/admin/sales*'
+
+  ContactAdminGatewayInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasContactAdmin
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ContactAdminFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${SalesAdminGateway}/api/*/v1/admin/contacts*'
+
+  StoreNotificationDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Condition: HasStoreBilling
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+
+  StoreOperationsAlertTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasStoreBilling
+    Properties:
+      DisplayName: HaloLang store operations
+
+  StoreNotificationQueue:
+    Type: AWS::SQS::Queue
+    Condition: HasStoreBilling
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+      VisibilityTimeout: 360
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt StoreNotificationDeadLetterQueue.Arn
+        maxReceiveCount: 8
+
+  StoreReconciliationDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Condition: HasStoreBilling
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+
+  StoreReconciliationQueue:
+    Type: AWS::SQS::Queue
+    Condition: HasStoreBilling
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+      VisibilityTimeout: 360
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt StoreReconciliationDeadLetterQueue.Arn
+        maxReceiveCount: 8
+
+  StoreNotificationWorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: HasStoreBilling
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-store-notification'
+      RetentionInDays: 14
+
+  StoreNotificationWorker:
+    Type: AWS::Serverless::Function
+    Condition: HasStoreBilling
+    DependsOn: StoreNotificationWorkerLogGroup
+    Properties:
+      CodeUri: dist
+      FunctionName: !Sub '${AWS::StackName}-store-notification'
+      Handler: store-notification-worker.handler
+      Runtime: nodejs24.x
+      MemorySize: 256
+      Timeout: 60
+      Environment:
+        Variables:
+          DYNAMODB_TABLE: !Ref ChatStateTable
+          STORE_BILLING_SECRET: !Sub '{{resolve:secretsmanager:${StoreBillingSecretArn}:SecretString}}'
+          PURCHASE_DATA_KMS_KEY_ARN: !GetAtt PurchaseDataKey.Arn
+          STORE_RECONCILIATION_QUEUE_URL: !Ref StoreReconciliationQueue
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:UpdateItem, dynamodb:Scan]
+              Resource:
+                - !GetAtt ChatStateTable.Arn
+                - !Sub '${ChatStateTable.Arn}/index/PurchaseLookupIndex'
+            - Effect: Allow
+              Action: [kms:Encrypt, kms:Decrypt]
+              Resource: !GetAtt PurchaseDataKey.Arn
+            - Effect: Allow
+              Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes, sqs:ChangeMessageVisibility]
+              Resource:
+                - !GetAtt StoreNotificationQueue.Arn
+                - !GetAtt StoreReconciliationQueue.Arn
+            - Effect: Allow
+              Action: [sqs:SendMessage]
+              Resource: !GetAtt StoreReconciliationQueue.Arn
+      Events:
+        Notifications:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt StoreNotificationQueue.Arn
+            BatchSize: 1
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            ScalingConfig:
+              MaximumConcurrency: 2
+        Reconciliation:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt StoreReconciliationQueue.Arn
+            BatchSize: 1
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            ScalingConfig:
+              MaximumConcurrency: 2
+
+  StoreReconciliationSchedulerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: HasStoreBilling
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-store-reconciliation'
+      RetentionInDays: 14
+
+  StoreReconciliationScheduler:
+    Type: AWS::Serverless::Function
+    Condition: HasStoreBilling
+    DependsOn: StoreReconciliationSchedulerLogGroup
+    Properties:
+      CodeUri: dist
+      FunctionName: !Sub '${AWS::StackName}-store-reconciliation'
+      Handler: store-reconciliation-scheduler.handler
+      Runtime: nodejs24.x
+      Timeout: 15
+      Environment:
+        Variables:
+          STORE_RECONCILIATION_QUEUE_URL: !Ref StoreReconciliationQueue
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [sqs:SendMessage]
+              Resource: !GetAtt StoreReconciliationQueue.Arn
+      Events:
+        Daily:
+          Type: Schedule
+          Properties:
+            Schedule: 'cron(0 15 * * ? *)'
 
   ChatApiFunction:
     Type: AWS::Serverless::Function
@@ -144,6 +641,8 @@ Resources:
           CHAT_ENV: production
           AI_PROVIDER_MODE: openai
           DYNAMODB_TABLE: !Ref ChatStateTable
+          FEATURE_SWITCHES_TABLE: !Ref FeatureSwitchTable
+          COST_GUARD_TABLE: !Ref CostGuardTable
           DEVICE_TOKEN_SECRET: !Sub '{{resolve:secretsmanager:${DeviceTokenSecretArn}:SecretString}}'
           APPLE_APP_ID: !If [HasAppleAppAttest, !Ref AppleAppId, !Ref 'AWS::NoValue']
           APPLE_APP_ATTEST_ENVIRONMENT: !If [HasAppleAppAttest, !Ref AppleAppAttestEnvironment, !Ref 'AWS::NoValue']
@@ -156,10 +655,16 @@ Resources:
           CALL_TIMING_DIAGNOSTICS: !If [HasCallTimingDiagnostics, 'true', !Ref 'AWS::NoValue']
           CALL_LOW_REASONING_EXPERIMENT: !If [HasCallLowReasoningExperiment, 'true', !Ref 'AWS::NoValue']
           STORE_BILLING_SECRET: !If [HasStoreBilling, !Sub '{{resolve:secretsmanager:${StoreBillingSecretArn}:SecretString}}', !Ref 'AWS::NoValue']
+          PLAN_CHANGE_INTENT_TTL_MS: !If [HasPlanChangeIntentTtl, !Ref PlanChangeIntentTtlMs, !Ref 'AWS::NoValue']
+          PURCHASE_DATA_KMS_KEY_ARN: !If [HasStoreBilling, !GetAtt PurchaseDataKey.Arn, !Ref 'AWS::NoValue']
+          STORE_NOTIFICATION_QUEUE_URL: !If [HasStoreBilling, !Ref StoreNotificationQueue, !Ref 'AWS::NoValue']
           FEEDBACK_DAILY_LIMIT: !Ref FeedbackDailyLimit
           OPENAI_API_KEY: !Sub '{{resolve:secretsmanager:${OpenAiSecretArn}:SecretString}}'
           OPENAI_SECRET_REVISION: !Ref OpenAiSecretRevision
           IDEMPOTENCY_HMAC_SECRET: !Sub '{{resolve:secretsmanager:${IdempotencySecretArn}:SecretString}}'
+          CONTACT_API_ENABLED: !If [HasContactApi, 'true', 'false']
+          CONTACT_DATA_KEY_ARN: !If [HasContactApi, !Ref ContactDataKeyArn, !Ref 'AWS::NoValue']
+          CONTACT_WEBSITE_ORIGIN: !If [HasContactApi, !Ref ContactWebsiteOrigin, !Ref 'AWS::NoValue']
       Policies:
         - Statement:
             - Effect: Allow
@@ -171,13 +676,250 @@ Resources:
                 - dynamodb:Query
                 - dynamodb:BatchWriteItem
                 - dynamodb:ConditionCheckItem
+                - dynamodb:TransactWriteItems
               Resource: !GetAtt ChatStateTable.Arn
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:ConditionCheckItem
+                - dynamodb:TransactWriteItems
+              Resource: !GetAtt FeatureSwitchTable.Arn
+        # chat-api は停止スイッチを読むだけ。変更は管理 API（未接続）だけが行う。
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+              Resource: !GetAtt CostGuardTable.Arn
+        - !If
+          - HasStoreBilling
+          - Statement:
+              - Effect: Allow
+                Action: [sqs:SendMessage]
+                Resource: !GetAtt StoreNotificationQueue.Arn
+          - !Ref 'AWS::NoValue'
+        - !If
+          - HasStoreBilling
+          - Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                Resource: !Sub '${ChatStateTable.Arn}/index/PurchaseLookupIndex'
+          - !Ref 'AWS::NoValue'
+        - !If
+          - HasStoreBilling
+          - Statement:
+              - Effect: Allow
+                Action:
+                  - kms:Encrypt
+                  - kms:Decrypt
+                Resource: !GetAtt PurchaseDataKey.Arn
+          - !Ref 'AWS::NoValue'
+        - !If
+          - HasContactApi
+          - Statement:
+              - Effect: Allow
+                Action:
+                  - kms:GenerateDataKey
+                  - kms:Decrypt
+                Resource: !Ref ContactDataKeyArn
+          - !Ref 'AWS::NoValue'
 
   ChatApiLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-chat-api'
       RetentionInDays: 14
+
+  StoreNotificationFailureMetric:
+    Type: AWS::Logs::MetricFilter
+    Condition: HasStoreBilling
+    Properties:
+      LogGroupName: !Ref ChatApiLogGroup
+      FilterPattern: '{ $.event = "store_notification_failure" }'
+      MetricTransformations:
+        - MetricNamespace: HaloLang/Billing
+          MetricName: !Sub '${AWS::StackName}-StoreNotificationFailure'
+          MetricValue: '1'
+
+  StoreNotificationFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasStoreBilling
+    Properties:
+      AlarmDescription: 'ストア通知の検証または処理失敗が1時間で5件を超過'
+      Namespace: HaloLang/Billing
+      MetricName: !Sub '${AWS::StackName}-StoreNotificationFailure'
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref StoreOperationsAlertTopic]
+
+  StoreNotificationWorkerFailureMetric:
+    Type: AWS::Logs::MetricFilter
+    Condition: HasStoreBilling
+    Properties:
+      LogGroupName: !Ref StoreNotificationWorkerLogGroup
+      FilterPattern: '{ $.event = "store_notification_worker_failure" }'
+      MetricTransformations:
+        - MetricNamespace: HaloLang/Billing
+          MetricName: !Sub '${AWS::StackName}-StoreNotificationFailure'
+          MetricValue: '1'
+
+  StoreReconciliationCompletedMetric:
+    Type: AWS::Logs::MetricFilter
+    Condition: HasStoreBilling
+    Properties:
+      LogGroupName: !Ref StoreNotificationWorkerLogGroup
+      FilterPattern: '{ $.event = "store_reconciliation_completed" }'
+      MetricTransformations:
+        - MetricNamespace: HaloLang/Billing
+          MetricName: !Sub '${AWS::StackName}-StoreReconciliationCompleted'
+          MetricValue: '1'
+
+  StoreReconciliationCompletedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasStoreBilling
+    Properties:
+      AlarmDescription: '購入定期照合の完了を過去1日間確認できない'
+      Namespace: HaloLang/Billing
+      MetricName: !Sub '${AWS::StackName}-StoreReconciliationCompleted'
+      Statistic: Sum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref StoreOperationsAlertTopic]
+
+  StoreNotificationDeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasStoreBilling
+    Properties:
+      AlarmDescription: 'ストア通知のデッドレターキューに未処理メッセージあり'
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt StoreNotificationDeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref StoreOperationsAlertTopic]
+
+  StoreNotificationBacklogAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasStoreBilling
+    Properties:
+      AlarmDescription: 'ストア通知の未処理が15分を超過'
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt StoreNotificationQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 900
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref StoreOperationsAlertTopic]
+
+  StoreNotificationWorkerAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasStoreBilling
+    Properties:
+      AlarmDescription: 'ストア通知または購入照合ワーカーの起動・実行に失敗'
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref StoreNotificationWorker
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref StoreOperationsAlertTopic]
+
+  StoreReconciliationDeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasStoreBilling
+    Properties:
+      AlarmDescription: '購入定期照合のデッドレターキューに未処理メッセージあり'
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt StoreReconciliationDeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref StoreOperationsAlertTopic]
+
+  StoreReconciliationBacklogAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasStoreBilling
+    Properties:
+      AlarmDescription: '購入定期照合の未処理が20時間を超過'
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt StoreReconciliationQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 72000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref StoreOperationsAlertTopic]
+
+  StoreReconciliationSchedulerAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasStoreBilling
+    Properties:
+      AlarmDescription: '購入定期照合のスケジュール起動に失敗'
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref StoreReconciliationScheduler
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref StoreOperationsAlertTopic]
+
+  StoreReconciliationHeartbeatAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasStoreBilling
+    Properties:
+      AlarmDescription: '購入定期照合の起動が過去2日間確認できない'
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref StoreReconciliationScheduler
+      Statistic: Sum
+      Period: 86400
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref StoreOperationsAlertTopic]
 
   ChatGateway:
     Type: AWS::Serverless::Api
@@ -213,6 +955,45 @@ Resources:
             post:
               responses:
                 '200': { description: 匿名端末アクセストークン発行 }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/public/contact:
+            post:
+              responses:
+                '202': { description: 問い合わせ受付 }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+            options:
+              responses:
+                '204': { description: 問い合わせフォームのCORS preflight }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/privacy-request-codes:
+            post:
+              responses:
+                '201': { description: 発行元端末確認用コード }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/privacy-request-confirmations:
+            post:
+              responses:
+                '200': { description: 発行元端末の確認結果 }
               x-amazon-apigateway-integration:
                 type: aws_proxy
                 httpMethod: POST
@@ -289,23 +1070,22 @@ Resources:
                 uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
                 responseTransferMode: STREAM
                 timeoutInMillis: 90000
-          /v1/feedback/{conversationId}:
+          /v1/occupations/{occupation}/scenes:
             parameters:
-              - name: conversationId
+              - name: occupation
                 in: path
                 required: true
-                schema:
-                  type: string
+                schema: { type: string }
             get:
               responses:
-                '200':
-                  description: Feedback state
+                '200': { description: 職業別場面カタログ }
               x-amazon-apigateway-integration:
                 type: aws_proxy
                 httpMethod: POST
                 uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
                 responseTransferMode: STREAM
                 timeoutInMillis: 90000
+          /v1/feedback/generate:
             post:
               responses:
                 '200':
@@ -316,10 +1096,20 @@ Resources:
                 uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
                 responseTransferMode: STREAM
                 timeoutInMillis: 90000
-            delete:
+          /v1/feedback/daily/chat:
+            post:
               responses:
-                '204':
-                  description: Feedback deleted
+                '200': { description: 日次チャットフィードバック }
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/feedback/daily/call:
+            post:
+              responses:
+                '200': { description: 日次通話フィードバック }
               x-amazon-apigateway-integration:
                 type: aws_proxy
                 httpMethod: POST
@@ -366,6 +1156,50 @@ Resources:
               responses:
                 '204':
                   description: Purchase verified
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/billing/plan-change-intents:
+            post:
+              responses:
+                '200':
+                  description: Plan change intent issued
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/billing/plan-change-intents/awaiting-store:
+            post:
+              responses:
+                '204':
+                  description: Store flow authorized
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/billing/notifications/apple:
+            post:
+              responses:
+                '204':
+                  description: Apple notification verified
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                responseTransferMode: STREAM
+                timeoutInMillis: 90000
+          /v1/billing/notifications/google:
+            post:
+              responses:
+                '204':
+                  description: Google notification verified
               x-amazon-apigateway-integration:
                 type: aws_proxy
                 httpMethod: POST
@@ -441,7 +1275,29 @@ Resources:
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ChatGateway}/api/*/v1/feedback/*'
 
+  OccupationsGatewayInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ChatGateway}/api/GET/v1/occupations/*'
+
 Outputs:
+  StoreOperationsAlertTopicArn:
+    Condition: HasStoreBilling
+    Description: ストア通知・照合のアラーム通知先（購読は別途設定）
+    Value: !Ref StoreOperationsAlertTopic
+  SalesAdminUrl:
+    Condition: HasSalesAdmin
+    Description: 管理者専用販売スイッチ API
+    Value: !Sub 'https://${SalesAdminGateway}.execute-api.${AWS::Region}.${AWS::URLSuffix}/api'
+  SalesAdminUserPoolId:
+    Condition: HasSalesAdmin
+    Value: !Ref SalesAdminUserPool
+  SalesAdminClientId:
+    Condition: HasSalesAdmin
+    Value: !Ref SalesAdminUserPoolClient
   OperationsTable:
     Description: 運用キューを持つ DynamoDB テーブル
     Value: !Ref ChatStateTable

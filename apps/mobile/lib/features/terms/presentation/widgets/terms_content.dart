@@ -8,9 +8,6 @@ import 'package:halolang/core/presentation/widgets/compact_layout.dart';
 class TermsContent extends StatelessWidget {
   const TermsContent({
     required this.notice,
-    required this.adultConfirmationLabel,
-    required this.isAdultConfirmed,
-    required this.onAdultConfirmationChanged,
     this.terms,
     this.privacy,
     this.readOnly = false,
@@ -25,9 +22,6 @@ class TermsContent extends StatelessWidget {
   });
 
   final String notice;
-  final String adultConfirmationLabel;
-  final bool isAdultConfirmed;
-  final ValueChanged<bool> onAdultConfirmationChanged;
   final String? terms;
   final String? privacy;
   final bool readOnly;
@@ -74,17 +68,6 @@ class TermsContent extends StatelessWidget {
                       color: Theme.of(context).colorScheme.primary,
                     ),
                   ),
-                  if (!readOnly)
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      value: isAdultConfirmed,
-                      onChanged: isSaving
-                          ? null
-                          : (value) =>
-                                onAdultConfirmationChanged(value ?? false),
-                      title: Text(adultConfirmationLabel),
-                    ),
                   if (isLoading)
                     const Center(child: CircularProgressIndicator()),
                   if (loadError case final String message) ...[
@@ -113,7 +96,7 @@ class TermsContent extends StatelessWidget {
               PrimaryActionButton(
                 label: context.l10n.mockAgree,
                 isSaving: isSaving,
-                onPressed: isAdultConfirmed ? onAgree : null,
+                onPressed: onAgree,
               ),
               TextButton(
                 onPressed: isSaving ? null : onDecline,

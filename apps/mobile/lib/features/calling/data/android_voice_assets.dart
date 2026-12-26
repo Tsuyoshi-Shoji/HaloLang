@@ -2,7 +2,8 @@ import 'package:flutter/services.dart';
 
 class AndroidVoiceAssets {
   const AndroidVoiceAssets({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('com.halolang/voice_assets');
+    : _channel =
+          channel ?? const MethodChannel('app.halolang.mobile/voice_assets');
 
   final MethodChannel _channel;
 

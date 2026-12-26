@@ -1,7 +1,44 @@
 # 商用リリース判定チェックリスト
 
-**最終更新日：2026-12-15**  
+**最終更新日：2026-12-21**
+
 **判定：No-Go（`salesOpen: false` を維持）**
+
+追加調査・判断（2026-12-21）：Lane Dは公開AWS資料と既存デプロイ経路を読み取り調査した。リポジトリにデプロイworkflowはなく、READMEは `sam deploy --guided` を案内しており、信頼できる本番アカウント/ロール識別子も定義されていない。利用者はSCP/IAMによるリージョン強制制限を段階7の個別承認後に検討する判断を選択したため、自己申告の環境名だけのローカルガードは追加せず、AWS照会・変更・デプロイも行っていない。段階7では本番アカウント/ロール、例外サービス、適用範囲、影響・費用・復旧方法を提示して承認を得る。東京のSNS/SMS利用可能性は公開資料上確認したが、日本向け単価・対象アカウントのsandbox/送信枠・実配送は未確認。安全性評価は4言語各200件以上の架空データ、独立レビュー、許諾確認済み合成音声を準備する案までで、データ作成・実測・責任者受入は未実施。いずれもP0/P1-01完了を意味せず、No-Goを維持する。
+
+追加のローカル進捗（2026-12-21）：iOS/Androidの定期購入管理・返金案内を利用者の明示操作で開き、遷移先と起動失敗時の手順、アプリ削除では解約されない注意、返金非保証をUIへ追加した。全サポートlocaleのARB生成、`apps\mobile` の対象画面試験13件・format・analyzeは成功。外部起動はモックのみで、実機/ストア/法務受入は未実施。問い合わせ保持では管理一覧/詳細の期限境界封止と、期限削除の匿名遅延計測・再開/失敗を扱うローカルサイクルを追加し、問い合わせ関連19ファイル167件、API型検査・対象lint・API buildが成功。耐久cursor保存/runtime/定期実行/監視、実配送・物理削除受入は未完。問い合わせ固定拒否、販売停止、商用通話無効、No-Goを維持する。
+
+追加のローカル進捗（2026-12-21）：購入通知の不正型・種類混在、期限削除の不正/停滞カーソル、通話開始判定の不正値、原価通知再送の読取競合を補強した。`npm test -- services/api/tests` は67ファイル781件、`npm run typecheck`、`npm run lint`、`npm run api:build` は成功。`apps\mobile\android` で署名変数を未設定にして `.\gradlew.bat :app:validateReleaseUploadSigning --offline --no-daemon` を実行し、署名情報不足によるGradle終了コード1を確認した。署名済みリリース候補・実機・AWS・両ストアの証跡ではなく、P0・P1-01・No-Goは変わらない。
+
+追加のローカル進捗（2026-12-21）：段階5の問い合わせrunnerは各ページ後のcheckpoint・累積集計を暗号化・CAS保存し、lease期限切れ復旧と再起動後のcursor継続、同一report IDの再送を模擬試験した。`npm test -- services/api/tests` は72ファイル823件、問い合わせ関連の対象5ファイルは34件成功。`npm run typecheck`、`npm run lint`、`npm run api:build`、`sam validate --lint --template-file services\api\template.yaml`、`git diff --check` も成功。runner/providerのruntime・定期実行・実通知・本番初期化は未接続・未実施で、SAM上の問い合わせ受付固定拒否、No-Go、`salesOpen: false`、商用通話無効を維持する。詳細は[作業契約](../contracts/stages-3-6-working-contract.md#2026-12-21-段階5のcheckpoint耐久化ローカル)を参照する。
+
+基盤費の当月累計について、利用者は月初から前日まで計上を確認し、欠落時は補填・再試行して確認できるまで報告を保留する方針を選択した。未接続の原価部品に月初から前日までの証拠確認と既計上時の二重計上拒否を追加し、`npm test -- services/api/tests` は68ファイル791件、`npm run typecheck`、`npm run lint`、`npm run api:build` は成功。月中導入時の補填、台帳不整合時の修復、読取負荷・原子性の検証、定期実行・監視と運用受入は未完。AWS変更や実通知の承認ではない。
+
+段階4の旧通話記録保持writer接続は、2026-12-20の利用者判断で保留。現在の `CALL_RETENTION_GATE` 読取接続は保持・削除の証跡ではなく、旧 `SESSION#.../VOICE_CALL` 記録への適用も未確認。段階5は問い合わせAPI・MFA管理経路のローカルruntime/SAM接続まで実装したが、既定無効で未デプロイ。耐久checkpoint・定期実行・通知配送・WAF/CAPTCHA・本番設定は未完のため、P0-03は未確認。No-Go と商用通話無効を維持する。
+
+通知・監視未完の受付を防ぐため、ローカルのSAMルールは `EnableContactApi=false` を必須とし、本番runtimeも `CONTACT_API_ENABLED=true` を拒否する。これらのローカル変更はAWSへ未デプロイであり、実際の設定の証拠ではない。
+
+直近のローカル統合では、購入照合の不正な暗号化・復号結果の拒否と、非公開通話の停止開始時の音声バッファ消去を追加した。API全体727件・型検査・lint・buildは成功したが、P0・P1-01の受入や実環境の証拠ではない。
+
+追加のローカル作業として、Apple猶予期限の不正値拒否、未接続の原価部品の期限検査、問い合わせエラーのCORS、通話生成中断時の未検査音声消去を統合した。親の `npm test -- services/api/tests` は63ファイル738件、`npm run typecheck`、`npm run lint`、`npm run api:build` は成功。原価部品の確定時競合・共有接続、問い合わせの通知・監視、実ストア・実機受入は未完で、各ゲートの判定は変わらない。詳細は[作業契約](../contracts/stages-3-6-working-contract.md#今回の並行作業と親への統合)を参照する。
+
+P0-10のローカル準備確認では、現在の `.github/workflows/ci.yml` のAndroidビルドはdebug APK、iOSビルドはdebug・署名なしである。いずれも署名済みリリース候補のCI・両OS実機受入には該当しない。Android署名の手順は `apps/mobile/README.md` にあるが、署名済み候補の作成・検証とiOS側の署名・受入は未確認のままとする。
+
+追加のローカル統合後、`npm test -- services/api/tests` は64ファイル754件、`npm run typecheck`、`npm run lint`、`npm run api:build`、`sam validate --lint --template-file services\api\template.yaml` は成功。`apps\mobile` の `flutter analyze --no-pub` も成功。購入監視・原価予算・通話停止の故障処理および問い合わせ結合試験のローカル結果であり、P0・P1-01の外部受入やGo判定を意味しない。
+
+追加のローカル進捗：利用者が選択した「基盤費計上の確認後に日次報告、失敗時は再試行・別経路監視を設計」に従い、未接続の原価部品に前日分の計上証拠と当月台帳の欠落・不整合時の報告拒否を追加した。`npm test -- services/api/tests` は65ファイル759件成功。`npm run typecheck`、`npm run lint`、`npm run api:build` は成功。初回全体試験は月初テストの当月計上不足で1件失敗し、前提を合わせて再実行した。定期実行、再試行、別経路監視と実配送は未接続であり、P1-01・No-Goの状態は変わらない。
+
+追加のローカル進捗：基盤費の計上済み再送時に読取条件を確認し、応答喪失・配送失敗・競合のローカル再試行を検証した。`npm test -- services/api/tests/cost-guard-accounting-retry.test.ts services/api/tests/cost-guard-accounting-evidence.test.ts services/api/tests/cost-guard-operations.test.ts` は34件成功、`npm run typecheck`、対象eslint、`npm run api:build` も成功。別経路監視は要件のみ整理し、構成・費用・実配送は未承認、定期実行・耐久再試行は未接続。P1-01・No-Goは変わらない。
+
+追加のローカル進捗：個人情報請求画面では想定外のgateway例外時に処理中状態を解除し、例外は伝播する。`apps\mobile` の `dart format`、`flutter analyze --no-pub` と画面・通信の対象 `flutter test --no-pub test\features\setting\presentation\pages\privacy_request_screen_test.dart test\features\setting\data\dio_privacy_request_gateway_test.dart` は8件成功。例外の秘匿を伴う共通報告と利用者通知は未保証であり、受付固定拒否とNo-Goは維持する。
+
+追加のローカル進捗：購入照合の実ワーカーが使う `StoreReconciliation` に、旧カーソル互換を保った定数サイズの循環検出状態を接続した。異常な継続キーは完了させず再試行対象にし、長い走査で履歴全件が4 KiB上限に達する設計は避けた。`npm test -- services/api/tests/store-reconciliation.test.ts services/api/tests/store-reconciliation-cursor.test.ts` は17件成功、`npm run typecheck`、対象ESLint、`npm run api:build`、対象差分の `git diff --check` は成功。模擬DynamoDB/SQSのローカル検証であり、耐久checkpoint、定期照合・監視、実ストア通知/Console受入の証拠ではない。販売・変更許可の固定拒否とNo-Goを維持する。
+
+追加のローカル進捗：通話WebSocketクライアントで未承認の生音声・単独AI字幕・安全性検査失敗/拒否後の遅延応答・同一ターン重複応答を fail closed にし、対象応答全体の音声だけを一度出力することを追加試験した。`apps\mobile` で `dart format lib\features\calling\data\web_socket_realtime_call_client.dart test\features\calling\data\web_socket_realtime_call_safety_test.dart` は成功（変更なし）、`flutter test --no-pub test\features\calling\data\web_socket_realtime_call_safety_test.dart test\features\calling\data\web_socket_realtime_call_client_test.dart` は11件成功、`flutter analyze --no-pub` は問題なし。これはモックによる単一プロセスのローカル検証であり、複数isolate/再起動をまたぐ保留・再保存封止、実中継・実機・外部安全性受入の証拠ではない。No-Go、販売停止、商用通話無効は維持する。
+
+追加のローカル進捗（2026-12-21）：問答後の年齢・端末保持方針を再検証し、`flutter test --no-pub test\app_test.dart` は27件、年齢/起動/プロフィール/保持の対象8ファイルは122件、`flutter test --no-pub test\core\storage\no_backup_settings_store_test.dart` は2件成功。`flutter analyze --no-pub` と対象Dart formatも成功した。年齢日時のバックアップ除外、生年月日入力/旧値の廃止・削除、期限後表示封止と削除再試行はローカル実装済みだが、SQLCipher実DBはWindows Application Controlが `sqlcipher.dll` を遮断するため未検証であり、迂回していない。複数isolate/再起動をまたぐ保証とiOS/Androidのバックアップ/復元実機受入は段階7に残す。
+
+追加のローカル進捗（2026-12-21）：ストア案内のアプリUIはiOS/Android別の管理・返金案内URLを表示し、利用者操作後だけ外部起動する。失敗時の手順、削除≠解約・返金非保証を全サポートlocaleに追加し、`flutter test --no-pub test\features\setting\presentation\pages\subscription_screen_test.dart` は13件成功。問い合わせ保持関連は `services\api` で `npm exec vitest run -- tests/contact` が19ファイル167件成功し、リポジトリルートで `npm run typecheck`、対象ESLint、`npm run api:build` も成功。期限削除cycleの暗号化checkpoint保存/runtime接続・定期実行/監視、公開法務ページの最終確認、実機/ストア/AWS受入は未完。問い合わせ受付固定拒否、販売停止、商用通話無効、No-Goを維持する。
 
 ## 目的と運用ルール
 
@@ -11,7 +48,7 @@
 - 全項目の管理責任者・標準実作業者は運営責任者とする。法務・セキュリティを含む確認は責任者自身が行い、必要と判断した場合にのみ外部専門家へ相談する。相談・委託を行った場合も成果物と完了証跡を責任者が確認し、最終判断を担う。
 - 個人名などの個人情報は本台帳へ記載しない。責任者の自己確認では対象範囲、確認日、参照資料、判断、指摘と対応状況を証跡として記録する。
 - 外部専門家へ相談した場合、報告書・連絡先等の原本はアクセス制限された別台帳に保管する。本台帳には相談の有無、確認日、対象範囲、結果、指摘の解消状況、証跡IDのみ記載し、個人名・連絡先を含む原本への一般公開リンクは置かない。
-- 「完了」は計画や文書上の記述だけでは認めず、対象リリース候補、契約、本番設定、Sandbox、実機試験等の証跡で確認する。
+- 「完了」は計画や文書上の記述だけでは認めず、対象リリース候補、契約、本番設定、必要な試験等の証跡で確認する。
 - チェックリストと証跡に、会話本文、個人情報、認証情報、購入token、請求コードを記録しない。個人名・連絡先を含む運用割当はアクセス制限された台帳で管理する。
 - **すべてのP0とP1-01が完了するまで、公開・新規販売・Premium通話を開始しない。** P1-02は販売前に旧資料を明確に「旧案・商用運用には未適用」と表示し、本台帳へリンクすれば、全面改訂は該当手順を実運用する前まで延期できる。未達・確認不能の場合は `salesOpen: false` を維持する。
 - 販売開始時は、責任者による法務・セキュリティ・本番運用の確認記録を添え、公開用workflowの承認ゲートを通す。
@@ -68,7 +105,7 @@
 | P0-05 | サポート運用 | 個人事業主の単独運営体制で、平日20:00–21:00 JSTの監視、自動受付通知、1営業日未確認・3営業日未対応・7日以降毎日の通知、長期不在時の告知、重大事故の時間外通知・機能停止判断を訓練する。Google WorkspaceのMFA・最小権限・30日削除と実メールの受信/返信/削除を確認する。 | 未確認 | — |
 | P0-06 | 外部事業者・本番データ処理 | OpenAI、Qwen、音声検査、問い合わせ基盤、Apple/Google、AWS、全SDK/OSについて、送信項目、目的、契約主体、保持・削除、学習利用、地域、再委託、ログ・バックアップを実契約と設定で確認する。モデル学習等の二次利用禁止、保持基準、海外処理条件に適合しない機能は送信・公開しない。不明点は一次資料を確認し、解消できない場合は該当機能を保留する。 | 未確認 | 責任者確認記録・必要時の相談記録 |
 | P0-07 | ストアプライバシー申告 | 配布バイナリ・SDK・APIログ・問い合わせ・購入・削除を照合し、Apple App Privacy / Google Play Data safety の全設問、追跡・共有・利用者との紐付け、削除設問、年齢レーティングを完成する。`PrivacyInfo.xcprivacy`、Required Reason API、各SDKのプライバシーマニフェストを確認し、公開文書と一致させる。 | 未確認 | — |
-| P0-08 | 購入・サブスクリプション | Apple/Google Sandboxで購入、無料体験、自動更新、解約、返金、復元、プラン変更、期限切れ、通知を検証する。価格・次回請求額・更新日・解約方法がアプリ表示と一致し、サーバー検証、冪等性、権利反映、Android acknowledge、通知認証・再試行・監視が受入済みである。 | 未確認 | — |
+| P0-08 | 購入・サブスクリプション | AppleのSandboxとGoogle Playのライセンステスター等のテスト購入を用いて、両ストアの購入、無料体験、自動更新、解約、返金、復元、プラン変更、期限切れ、通知を検証する。両ストアの価格・次回請求額・更新日・解約方法がアプリ表示と一致し、サーバー検証、冪等性、権利反映、Android acknowledge、通知認証・再試行・監視が受入済みである。各ケースの方法・対象・結果・未検証範囲を記録し、模擬試験を実ストア連携の証拠と混同しない。 | 未確認 | — |
 | P0-09 | チャット・通話・安全性 | 現行方式へ設計・実装を統一し、4言語・日常/ビジネス・対応職業シナリオで実機検証する。責任者がセキュリティと安全性を自己確認し、根拠・判断・指摘と対応を記録する。Critical / High の指摘は解消・再確認し、Medium / Low の未解消指摘は影響・理由・緩和策・期限・責任者の受容判断を記録する。通話は入力生成前・AI音声再生前の両方を検査し、失敗時fail closed。事前評価で重大な危険応答の見逃しゼロを確認し、誤検知・遅延がワークシートに定めた初期基準を満たすこと、費用・品質を実測で確認する。機能別のサーバー緊急停止と機械的に判定可能な重大異常の自動停止を、アプリ再リリースなしで試験する。重大異常の時間外通知、停止中の問い合わせ・削除・解約・法務文書閲覧の維持、Critical / High 指摘時の復旧条件も確認する。連続音声再生、利用枠、監視喪失時の停止、履歴の非永続サーバー保存も確認する。不確実性が解消できない場合は通話を含む初版公開を保留し、必要に応じ専門家へ相談する。 | 未確認 | 責任者の自己確認記録 |
 | P0-10 | リリース候補・ストア素材 | iOS/Android署名済みビルドでCI・実機受入を完了する。Google Play のクローズドテスト（12人以上が14日連続参加）を完了し、本番公開の申請を通過する。表示名を `HaloLang` に統一し、4言語UI、日本語のストア掲載、機能・価格・年齢・外部AI送信・権限・データ削除の説明を照合する。秘密情報、HTTPS、token保護、ログ、権限、依存SDK/ライセンスを確認する。通話中にカメラを要求・起動しないことと、プロフィール写真撮影権限の目的を確認する。 | 未確認 | 責任者のセキュリティ自己確認記録 |
 
@@ -78,6 +115,34 @@
 |---|---|---|---|---|
 | P1-01 | 本番・障害対応・採算 | 販売開始前にAWSリージョン、匿名端末ID、ログ/バックアップ、Secrets/IAM、監視・予算アラート、CI/CD承認を確認する。サーバー側の機能別停止と、アプリ再リリースを要しない切替、機械的に判定可能な重大異常の自動停止、時間外の即時通知、手動復旧承認を試験する。重大指摘時の影響範囲別の販売・機能停止、問い合わせ/削除/解約/法務文書の維持、既存契約・課金・返金対応、Apple/Google別の販売停止手順、復旧条件を訓練する。通常の販売停止・ロールバック、購入/プライバシー事故、月次売上照合も確認し、チャット/通話原価と利用枠を実測する。担当不在時の単独運営上のリスクと緊急時の外部専門家相談手順を確認する。 | 未確認 | — |
 | P1-02 | 旧資料の適用範囲・参照先 | 販売開始前に `docs/operation/operating-model.md`、`docs/operation/runbook.md`、`services/api/README.md` 等の旧Cognito/DynamoDB/OpenAI Realtime/直接WebRTC手順を「旧案・商用運用には未適用」と明示し、本台帳と現行方針へのリンクを置く。全面改訂は該当する運用手順を実運用する前に行う。旧手順を誤適用できないことを確認する。 | 完了 | 対象3文書の注意書き・台帳リンクを確認（2026-12-14） |
+
+購入試験方針の確認（2026-12-20）：[Appleの審査前案内](https://developer.apple.com/help/app-review/before-submitting-for-review/configure-in-app-purchases)はSandboxでの購入試験を指示し、App ReviewもSandboxで購入を評価する。確認した[Google Playの公開要件](https://support.google.com/googleplay/android-developer/answer/14151465)と[決済ポリシー](https://support.google.com/googleplay/android-developer/answer/9858738)には購入のテスト購入を公開条件とする指定は見当たらないが、利用者の決定により、[Googleの試験ガイド](https://developer.android.com/google/play/billing/test)に沿ったテスト購入も本プロジェクトの必須受入とする。新規個人アカウントに適用されるクローズドテストは別要件である。ストア操作・テスト購入・実課金・AWS変更には引き続き事前承認を要する。
+
+ローカル進捗（2026-12-20）：購入通知の継続キー検証、問い合わせ日次集計の走査検証、非公開・模擬通話の出力検査中の変更対策を統合した。親で `npm test -- --reporter=dot` 674件、型検査・lint・APIビルドが成功。通話削除の停止状態確認は担当領域の隔離試作のみ。詳細と未完了は[作業契約](../contracts/stages-3-6-working-contract.md#2026-12-20-並行着手後のローカル進捗)を参照する。これらは実環境・ストア・実機の証拠ではなく、上記の各項目の状態と No-Go は変更しない。
+
+追加のローカル進捗（2026-12-20）：本人確認済み端末情報の開示条件確認、購入監視の循環・時計後退拒否、破損した通話保留の解除拒否を選択統合した。親の API 全体試験684件、Flutter解析と通話保留の対象試験34件が成功。監視カーソルの耐久保存・規模上限、専用暗号化DB、実開示・削除と外部受入は未完であり、判定は変更しない。
+
+担当2領域のみの試作：通話予約での開始許可検証・期限後の再送拒否は模擬試験済みだが、共有経路への接続と接続直前の確認後に生じる遅延の扱いは未解決で、親へ未統合。商用通話無効と No-Go を維持する。
+
+追加のローカル進捗：問い合わせ失効処理の対象を現行の書込みキー形式に限定し、未知形式を含むページを削除前に拒否する変更を統合した。問い合わせ関連132件が成功。過去データの棚卸し・停止時の再走査と監視、本人確認済み匿名記録の削除、実環境の物理削除は未完であり、判定は変更しない。
+
+追加のローカル進捗：通話の原価未確定時に端末・同時通話・利用枠を保持し、後着原価の確定時に解放する修正を統合した。親のAPI全体試験692件が成功。旧記録の移行、実原価・停止証拠の取得、保留監視と実中継接続は未完。未確定分は同時通話枠も占有する。No-Goと商用通話無効は維持する。
+
+追加のローカル進捗：購入復元時に別の登録済み購入を検証できなければ確定しない修正を統合し、購入関連133件が成功。停止中の既存購入復元は検証可能な場合に維持する。実ストア受入・保留回復は未完であり、判定は変更しない。
+
+担当4領域のみの試作：履歴保存先がない検証通話を拒否する処理は模擬試験済みだが、親DIの接続、削除と通話中の再保存の競合、暗号化DB・90日境界の受入が未完のため未統合。実機・商用受入とは扱わない。
+
+通話履歴の残件：現行のQwen検証中継はフィードバック無効時に利用者の認識テキストを端末へ返さない。履歴保存とフィードバック送信を分離したイベント契約・同意条件・実接続は未確認であり、端末内履歴の完成や商用受入とは扱わない。
+
+通話中の履歴削除方針：利用者は通話終了を開始し、再保存を確実に封止できれば上流停止・精算が未確認でも端末履歴を削除し、新たな通話は停止・精算が確認されるまで保留する方針を選択した。今回、共有調整・secure storage 保留マーカー・削除ユースケースの DI・CallCubit の参加登録/新規通話ゲートと遅延接続後の再停止をローカル実装し、対象 Flutter 試験61件と解析を確認した。認証済み停止/精算の照会と保留解除経路がなく、保留マーカーは解除できない。複数 isolate/プロセスの書込み封止、実 DB・両OS実機の受入も未完であり、完了証跡とは扱わない。
+
+追加のローカル進捗（2026-12-20）：期限前案内の途中ページ異常の再試行、不正な購入通知復号結果の再送、旧方式の枠解放後も日別/月別原価 held を保護する日跨ぎ試験を選択統合した。APIの対象37件、`npm run typecheck`、対象 ESLint が成功。模擬試験は耐久カーソル・実配送・旧データの探索/移行・実環境受入の証拠ではなく、P0、P1-01、No-Go の状態を変更しない。
+
+追加のローカル進捗（2026-12-20）：担当1の購入通知キューは暗号化結果の欠落・空値と16 KiB超過を失敗扱いにし、担当4の通話終了は終了応答を停止確認とし、終了前の切断・送受信エラーを停止未確認とする変更を選択統合した。担当2の承認を受け、既存 `DynamoCallRepository` の開始・原価予約に `FeatureSwitchTable` 上の `CALL_RETENTION_GATE` 条件確認と必要なIAM権限を接続した。担当3の問い合わせ入力・走査カーソル・停滞検出・配送結果監査と、アプリ請求API応答の未知キー拒否も選択統合した。最終検証は `npm test -- services/api/tests`（61ファイル・720件成功）、`npm run typecheck`、`npm run lint`、`npm run api:build`、`sam validate --lint --template-file services/api/template.yaml`（有効）、`git diff --check`（対象ファイル、問題なし）。`apps/mobile` で `dart format`（2ファイル変更なし）、`flutter test --no-pub test\features\setting\data\dio_privacy_request_gateway_test.dart test\features\calling\data\web_socket_realtime_call_client_test.dart`（11件成功）、`flutter analyze --no-pub`（問題なし）を確認した。すべてローカル検証であり、AWS変更・実データ移行・実配送・両ストア試験・両OS実機受入は未実施。
+
+追加のローカル進捗（2026-12-24〜25）：問い合わせ管理Lambdaに、コード上の固定拒否（常に503、DynamoDB・KMSに触れない）を追加した。問い合わせ関連は20ファイル168件、型検査が成功。配布ビルドのエントリポイントが `lib\main.dart` で、入力欄のある問い合わせ画面（`ContactScreen`・`MockContactScreen`）に到達できないことをソース上で確認した。データ セーフティの回答案と、法務ページの公開前確認表を [確認文書](./closed-test-legal-data-safety-review.md) に整理した。実際の AAB・統合 Manifest の確認、実配送・公開・Console入力は未実施。問い合わせ受付の固定拒否と No-Go を維持する。
+
+段階4のゲート読取側は接続したが、83日処理の本番writer・同一テーブル設定は未接続である。担当2の保持処理は `COST_GUARD#...` 形式だけを対象とし、旧 `SESSION#.../VOICE_CALL`・`VOICE_COST#...` 記録を目録化・削除しない。したがって旧記録の停止・物理削除は未保証であり、ゲートの存在を実環境で確認したことにもならない。段階5も問い合わせAPI・定期実行・耐久checkpoint・実配送はruntime/SAMへ未接続。P0-01〜P0-10、P1-01は未確認のままであり、No-Go、`salesOpen: false`、商用通話無効を維持する。
 
 ## Go/No-Go記録
 

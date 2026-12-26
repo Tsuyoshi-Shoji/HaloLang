@@ -50,7 +50,6 @@ class InitialSettingsCubit extends Cubit<InitialSettingsState> {
       learningLanguage: state.language,
       conversationMode: state.mode,
       occupation: state.occupation,
-      birthDate: null,
     ), confirmedPlan: confirmedPlan);
     if (isClosed) return;
     emit(switch (result) {

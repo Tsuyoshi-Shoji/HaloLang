@@ -4,6 +4,7 @@ import 'package:halolang/core/database/conversation_database.dart';
 import 'package:halolang/core/logging/app_logger.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
 import 'package:halolang/core/storage/local_data_retention.dart';
+import 'package:halolang/features/chat/domain/ai_chat_client.dart';
 import 'package:halolang/features/chat/domain/chat_conversation.dart';
 import 'package:halolang/features/chat/domain/chat_message.dart';
 import 'package:halolang/features/chat/domain/chat_scenario.dart';
@@ -15,9 +16,10 @@ import 'package:halolang/features/chat/domain/chat_session_repository.dart';
 /// 書き込みは会話ごとに最新状態へまとめ、直列キューで DB に反映する。
 class DriftChatSessionRepository
     implements ChatSessionRepository, ExpiringLocalData {
-  DriftChatSessionRepository(this._database, {this._rotateKey});
+  DriftChatSessionRepository(this._database, {this._rotateKey, this.clock});
 
   final ConversationDatabase _database;
+  final DateTime Function()? clock;
 
   /// 全履歴削除の後に会話 DB の鍵を破棄・交換する処理。
   final Future<void> Function()? _rotateKey;
@@ -31,10 +33,13 @@ class DriftChatSessionRepository
   /// DB の会話をメモリに読み込む。DB を開けない場合は例外を投げる。
   Future<void> load() async {
     final rows = await _database.loadConversations();
+    final now = _now();
     _conversations.clear();
     for (final (conversation, messages) in rows) {
       final restored = _restore(conversation, messages);
-      if (restored != null) _conversations[restored.id] = restored;
+      if (restored != null && _isRetained(restored, now)) {
+        _conversations[restored.id] = restored;
+      }
     }
     _changes.add(getConversations());
   }
@@ -44,13 +49,24 @@ class DriftChatSessionRepository
 
   @override
   List<ChatConversation> getConversations() {
-    final conversations = _conversations.values.toList()
-      ..sort((first, second) => second.updatedAt.compareTo(first.updatedAt));
+    final now = _now();
+    final conversations =
+        _conversations.values
+            .where((conversation) => _isRetained(conversation, now))
+            .toList()
+          ..sort(
+            (first, second) => second.updatedAt.compareTo(first.updatedAt),
+          );
     return List.unmodifiable(conversations);
   }
 
   @override
-  ChatConversation? findConversation(String id) => _conversations[id];
+  ChatConversation? findConversation(String id) {
+    final conversation = _conversations[id];
+    return conversation != null && _isRetained(conversation, _now())
+        ? conversation
+        : null;
+  }
 
   @override
   void saveConversation(ChatConversation conversation) {
@@ -101,15 +117,27 @@ class DriftChatSessionRepository
 
   @override
   Future<bool> removeConversation(String id) async {
-    final removed = deleteConversation(id);
-    await _queue;
+    _pendingWrites.remove(id);
+    final removed = _conversations.remove(id) != null;
+    final deletion = _enqueueChecked(() async {
+      await _database.deleteConversation(id);
+    });
+    if (removed) _changes.add(getConversations());
+    await deletion;
     return removed;
   }
 
   @override
   Future<void> removeAllConversations() async {
-    deleteAllConversations();
-    await _queue;
+    _pendingWrites.clear();
+    final hadConversations = _conversations.isNotEmpty;
+    _conversations.clear();
+    final deletion = _enqueueChecked(() async {
+      await _database.deleteAllConversations();
+      await _rotateKey?.call();
+    });
+    if (hadConversations) _changes.add(const []);
+    await deletion;
   }
 
   @override
@@ -117,17 +145,36 @@ class DriftChatSessionRepository
 
   @override
   Future<void> deleteExpired(DateTime now) async {
-    await _queue;
-    final expired = await _database.deleteConversationsUpdatedBefore(
-      now.subtract(conversationRetention),
-    );
-    if (expired.isEmpty) return;
-    for (final id in expired) {
-      // 削除中に更新された会話は保存し直す（更新後は期限内のため）。
-      if (_pendingWrites.contains(id)) continue;
+    final expiredIds = _conversations.values
+        .where((conversation) => !_isRetained(conversation, now))
+        .map((conversation) => conversation.id)
+        .toList();
+    for (final id in expiredIds) {
+      _pendingWrites.remove(id);
       _conversations.remove(id);
     }
-    _changes.add(getConversations());
+    if (expiredIds.isNotEmpty) _changes.add(getConversations());
+    final result = Completer<void>();
+    _queue = _queue.then((_) async {
+      try {
+        await _database.deleteConversationsUpdatedBefore(
+          now.toUtc().subtract(conversationRetention),
+        );
+        result.complete();
+      } on Object catch (error, stackTrace) {
+        result.completeError(error, stackTrace);
+      }
+    });
+    await result.future;
+  }
+
+  DateTime _now() => (clock?.call() ?? DateTime.now()).toUtc();
+
+  bool _isRetained(ChatConversation conversation, DateTime now) {
+    final updatedAt = conversation.updatedAt.toUtc();
+    return updatedAt.millisecondsSinceEpoch > 0 &&
+        !updatedAt.isAfter(now) &&
+        !updatedAt.isBefore(now.subtract(conversationRetention));
   }
 
   Future<void> close() async {
@@ -144,6 +191,20 @@ class DriftChatSessionRepository
         AppLogger.warning('conversation_db_write_failed');
       }
     });
+  }
+
+  Future<void> _enqueueChecked(Future<void> Function() operation) {
+    final result = Completer<void>();
+    _queue = _queue.then((_) async {
+      try {
+        await operation();
+        result.complete();
+      } on Object {
+        AppLogger.warning('conversation_db_write_failed');
+        result.completeError(const ChatApiException(ChatFailureKind.unknown));
+      }
+    });
+    return result.future;
   }
 
   Future<void> _write(String id) async {

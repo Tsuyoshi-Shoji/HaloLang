@@ -4,6 +4,7 @@ import 'package:halolang/core/models/unique_id.dart';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:halolang/core/errors/result.dart';
+import 'package:halolang/core/logging/app_logger.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
 import 'package:halolang/core/models/profile.dart';
 import 'package:halolang/features/chat/application/chat_state.dart';
@@ -398,6 +399,7 @@ class ChatCubit extends Cubit<ChatState> {
         (message) => message.generationRequestId != null,
       ),
       scenario: state.scenario,
+      reviewVocabularyIds: await _reviewVocabularyIds(),
     );
     final done = Completer<void>();
     try {
@@ -494,6 +496,7 @@ class ChatCubit extends Cubit<ChatState> {
             cancelOnError: false,
           );
       await done.future;
+      if (completed) await _recordScenarioTurn(userMessage.text);
     } on ChatApiException catch (failure) {
       _failGeneration(userMessage, assistantMessage, failure, started: started);
     } finally {
@@ -515,10 +518,67 @@ class ChatCubit extends Cubit<ChatState> {
           codePoints + length > maxChatHistoryCodePoints) {
         break;
       }
+
       messages.add(ChatHistoryMessage(role: message.role, text: message.text));
       codePoints += length;
     }
     return messages.reversed.toList();
+  }
+
+  Future<List<String>> _reviewVocabularyIds() async {
+    final scenario = state.scenario;
+    final catalog = state.sceneCatalog;
+    final repository = _occupationLearning;
+    if (scenario == null || catalog == null || repository == null) {
+      return const [];
+    }
+    try {
+      final records = await repository.fetchRecords();
+      final record = records
+          .where(
+            (item) =>
+                item.learningLanguage == state.learningLanguage &&
+                item.occupation == scenario.occupation,
+          )
+          .firstOrNull;
+      if (record == null) return const [];
+      final reviewIds = record.reviewVocabularyIds;
+      return catalog.scenes
+          .where((scene) => scene.sceneId != scenario.sceneId)
+          .expand((scene) => scene.vocabulary)
+          .where((item) => reviewIds.contains(item.id))
+          .take(3)
+          .map((item) => item.id)
+          .toList();
+    } on Object {
+      AppLogger.warning('learning_records_load_failed');
+      return const [];
+    }
+  }
+
+  Future<void> _recordScenarioTurn(String userText) async {
+    final scenario = state.scenario;
+    final catalog = state.sceneCatalog;
+    final language = state.learningLanguage;
+    final repository = _occupationLearning;
+    if (scenario == null ||
+        catalog == null ||
+        language == null ||
+        repository == null) {
+      return;
+    }
+    final scene = catalog.sceneById(scenario.sceneId);
+    if (scene == null) return;
+    try {
+      await repository.recordScenarioTurn(
+        learningLanguage: language,
+        catalog: catalog,
+        scene: scene,
+        userText: userText,
+      );
+    } on Object {
+      AppLogger.warning('learning_record_update_failed');
+    }
   }
 
   void _failGeneration(

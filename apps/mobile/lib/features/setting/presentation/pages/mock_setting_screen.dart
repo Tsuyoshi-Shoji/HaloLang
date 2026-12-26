@@ -70,15 +70,6 @@ class _MockSettingScreenState extends State<MockSettingScreen> {
                 ),
                 const Divider(indent: 16, endIndent: 16),
                 _SettingTile(
-                  icon: Icons.cake_outlined,
-                  label: l10n.mockBirthDate,
-                  value: MaterialLocalizations.of(
-                    context,
-                  ).formatMediumDate(mockSampleBirthDate),
-                  readOnly: true,
-                ),
-                const Divider(indent: 16, endIndent: 16),
-                _SettingTile(
                   icon: Icons.forum_outlined,
                   label: l10n.mockMode,
                   value: l10n.mockDaily,

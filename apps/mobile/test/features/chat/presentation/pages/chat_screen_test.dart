@@ -9,16 +9,21 @@ import 'package:go_router/go_router.dart';
 import 'package:halolang/core/errors/result.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
 import 'package:halolang/core/models/profile.dart';
+import 'package:halolang/core/storage/external_ai_consent.dart';
 import 'package:halolang/core/storage/secure_settings_store.dart';
+import 'package:halolang/features/chat/data/external_ai_consent_gated_chat_client.dart';
 import 'package:halolang/features/chat/domain/ai_response_report.dart';
 import 'package:halolang/features/chat/application/chat_cubit.dart';
 import 'package:halolang/features/chat/application/chat_data_consent.dart';
 import 'package:halolang/features/chat/application/chat_state.dart';
 import 'package:halolang/features/chat/domain/ai_chat_client.dart';
+import 'package:halolang/features/chat/domain/chat_message.dart';
 import 'package:halolang/features/chat/data/in_memory_chat_session_repository.dart';
 import 'package:halolang/features/chat/presentation/pages/chat_screen.dart';
 import 'package:halolang/features/setting/application/load_profile_use_case.dart';
 import 'package:halolang/features/setting/domain/profile_repository.dart';
+import 'package:halolang/features/terms/presentation/bloc/external_ai_consent_cubit.dart';
+import 'package:halolang/features/terms/presentation/pages/external_ai_consent_screen.dart';
 import 'package:halolang/l10n/app_localizations.dart';
 
 import '../../../../support/entitlement_test_support.dart';
@@ -30,7 +35,6 @@ class _ProfileRepository implements ProfileRepository {
     learningLanguage: LearningLanguage.en,
     conversationMode: ConversationMode.daily,
     occupation: null,
-    birthDate: null,
   ));
 
   @override
@@ -433,6 +437,92 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Agree and send'));
     await tester.pumpAndSettle();
     expect(client.calls, 1);
+  });
+
+  testWidgets('一括同意を拒否すると送信を拒否し、再確認画面で同意すると再送できる', (tester) async {
+    final store = _ConsentStore()
+      ..values[ExternalAiConsent.storageKey] = 'declined:1'
+      ..values['chat_data_consent_memory'] = ChatDataConsent.noticeVersion;
+    final client = _CountingChatClient();
+    final sessions = InMemoryChatSessionRepository();
+    final cubit = ChatCubit(
+      ExternalAiConsentGatedChatClient(client, ExternalAiConsent(store)),
+      LoadProfileUseCase(_ProfileRepository()),
+      sessions,
+      dataConsent: ChatDataConsent(store),
+    );
+    final router = GoRouter(
+      initialLocation: '/chats/new',
+      routes: [
+        GoRoute(
+          path: '/chats/new',
+          builder: (_, _) =>
+              BlocProvider.value(value: cubit, child: const ChatScreen()),
+        ),
+        GoRoute(
+          path: '/external-ai-consent-review',
+          builder: (_, _) => BlocProvider(
+            create: (_) => ExternalAiConsentCubit(ExternalAiConsent(store)),
+            child: const ExternalAiConsentScreen(review: true),
+          ),
+        ),
+      ],
+    );
+    addTearDown(sessions.close);
+    addTearDown(cubit.close);
+    addTearDown(router.dispose);
+    await cubit.loadProfile();
+    await tester.pumpWidget(
+      DefaultAssetBundle(
+        bundle: _ChatTestAssetBundle(),
+        child: MaterialApp.router(
+          routerConfig: router,
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Hello');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send message'));
+    await tester.pumpAndSettle();
+
+    expect(client.calls, 0);
+    expect(
+      find.text('To use chat, you need to agree to processing by external AI.'),
+      findsOneWidget,
+    );
+    expect(
+      cubit.state.failure?.kind,
+      ChatFailureKind.externalAiConsentRequired,
+    );
+
+    await tester.tap(find.text('Review external AI processing'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Agree'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ChatScreen), findsOneWidget);
+    expect(
+      store.values[ExternalAiConsent.storageKey],
+      ExternalAiConsent.noticeVersion,
+    );
+    expect(client.calls, 0);
+
+    await cubit.retryMessage(cubit.state.messages.first.id);
+    await tester.pumpAndSettle();
+
+    expect(client.calls, 1);
+    expect(cubit.state.failure, isNull);
+    expect(
+      find.text('To use chat, you need to agree to processing by external AI.'),
+      findsNothing,
+    );
+    expect(cubit.state.messages.first.status, ChatMessageStatus.sent);
+    expect(cubit.state.messages.last.status, ChatMessageStatus.sent);
   });
 }
 

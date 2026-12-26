@@ -105,6 +105,17 @@ abstract interface class OccupationSceneSource {
 abstract interface class OccupationLearningRepository
     implements OccupationSceneSource {
   Future<List<LearningRecord>> fetchRecords();
+  Future<void> recordScenarioTurn({
+    required LearningLanguage learningLanguage,
+    required OccupationSceneCatalog catalog,
+    required OccupationScene scene,
+    required String userText,
+  });
+  Future<void> recordFeedbackHints({
+    required LearningLanguage learningLanguage,
+    required Occupation occupation,
+    required List<FeedbackHint> hints,
+  });
   Future<void> deleteRecord(
     LearningLanguage learningLanguage,
     Occupation occupation,

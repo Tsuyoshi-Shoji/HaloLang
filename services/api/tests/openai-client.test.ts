@@ -71,6 +71,7 @@ describe('OpenAI integration', () => {
     expect(requestBody.store).toBe(false);
     expect(requestBody.instructions).toBe('Speak English.');
     expect(requestBody.reasoning).toBeUndefined();
+    expect(requestBody.max_output_tokens).toBe(512);
   });
 
   it('通話の検証指定を Responses API に渡す', async () => {
@@ -84,9 +85,11 @@ describe('OpenAI integration', () => {
       learningLanguage: 'en',
       messages: [{ role: 'user', content: 'hello' }],
       reasoningEffort: 'low',
+      maxOutputTokens: 1536,
     });
     const requestBody = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
     expect(requestBody.reasoning).toEqual({ effort: 'low' });
+    expect(requestBody.max_output_tokens).toBe(1536);
     expect(requestBody.store).toBe(false);
   });
 

@@ -132,7 +132,23 @@ app.*.symbols
 .env.*
 *.keystore
 *.p12
+*.pfx
 *.p8
+*.pem
+*.key
 *.mobileprovision
 *.cer
 **/service-account*.json
+**/google-services.json
+**/GoogleService-Info.plist
+
+# 配布用のビルド成果物・ローカル環境
+*.apk
+*.aab
+*.ipa
+.DS_Store
+Thumbs.db
+.idea/
+
+# ローカルの作業引き継ぎメモ
+/todo_20261215.md

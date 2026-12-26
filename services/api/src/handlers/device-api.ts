@@ -9,6 +9,7 @@ import {
   issueDeviceToken,
   verifyDeviceToken,
   type DevicePlatform,
+  type DeviceTokenClaims,
 } from '../security/device-token.js';
 import { CHALLENGE_TTL_SECONDS, type DeviceRepository } from '../repositories/device-repository.js';
 
@@ -102,6 +103,13 @@ export function createDeviceApi(dependencies: DeviceAuthDependencies, consumeLim
     return { statusCode: 200, body: issued };
   }
 
+  function authenticateDevice(authorization: string | undefined): DeviceTokenClaims | undefined {
+    if (authorization === undefined) return undefined;
+    const match = /^Bearer ([A-Za-z0-9._~-]+)$/.exec(authorization);
+    if (!match?.[1]) throw errors.unauthenticated();
+    return verifyDeviceToken(match[1], dependencies.tokenSecret);
+  }
+
   return {
     /** 端末認証用ルートなら処理結果を返し、それ以外は undefined。 */
     async handle(request: DeviceApiRequest): Promise<{ statusCode: number; body: unknown } | undefined> {
@@ -110,12 +118,11 @@ export function createDeviceApi(dependencies: DeviceAuthDependencies, consumeLim
       if (request.path === '/v1/device/tokens') return issueToken(request);
       return undefined;
     },
+    /** 検証済み端末 ID・プラットフォーム・有効期限を返す。無効なら 401。 */
+    authenticateDevice,
     /** Authorization ヘッダーがあれば検証し、匿名端末 ID を返す。無効なら 401。 */
     authenticate(authorization: string | undefined): string | undefined {
-      if (authorization === undefined) return undefined;
-      const match = /^Bearer ([A-Za-z0-9._~-]+)$/.exec(authorization);
-      if (!match?.[1]) throw errors.unauthenticated();
-      return verifyDeviceToken(match[1], dependencies.tokenSecret).deviceId;
+      return authenticateDevice(authorization)?.deviceId;
     },
   };
 }

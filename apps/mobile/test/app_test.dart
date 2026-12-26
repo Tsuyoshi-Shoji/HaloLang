@@ -11,6 +11,7 @@ import 'package:halolang/app/di/dependencies.dart';
 import 'package:halolang/core/errors/result.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
 import 'package:halolang/core/models/profile.dart';
+import 'package:halolang/core/storage/external_ai_consent.dart';
 import 'package:halolang/features/calling/domain/realtime_call_client.dart';
 import 'package:halolang/features/chat/application/chat_cubit.dart';
 import 'package:halolang/features/chat/application/delete_chat_history_use_case.dart';
@@ -25,15 +26,18 @@ import 'package:halolang/features/setting/data/local_profile_repository.dart';
 import 'package:halolang/features/setting/data/local_call_preferences_repository.dart';
 import 'package:halolang/features/setting/domain/profile_repository.dart';
 import 'package:halolang/features/setting/domain/profile_photo_picker.dart';
+import 'package:halolang/features/setting/domain/privacy_request_gateway.dart';
 import 'package:halolang/features/setting/presentation/bloc/call_preferences_cubit.dart';
 import 'package:halolang/features/setting/presentation/bloc/profile_cubit.dart';
 import 'package:halolang/features/setting/presentation/pages/profile_screen.dart';
+import 'package:halolang/features/setting/presentation/pages/privacy_request_screen.dart';
 import 'package:halolang/features/setting/presentation/pages/setting_screen.dart';
 import 'package:halolang/features/setting/presentation/pages/subscription_screen.dart';
 import 'package:halolang/features/splash/data/local_startup_repository.dart';
 import 'package:halolang/features/splash/presentation/pages/splash_screen.dart';
 import 'package:halolang/features/terms/domain/legal_documents.dart';
 import 'package:halolang/features/setting/presentation/bloc/entitlement_cubit.dart';
+import 'package:halolang/features/terms/presentation/pages/external_ai_consent_screen.dart';
 import 'package:halolang/features/terms/presentation/pages/terms_screen.dart';
 import 'package:halolang/features/tutorial/presentation/pages/tutorial_screen.dart';
 import 'package:halolang/features/tutorial/presentation/pages/tutorial_read_only_screen.dart';
@@ -57,12 +61,15 @@ class _PhotoPicker implements ProfilePhotoPicker {
 
 class _RealtimeCallClient extends Mock implements RealtimeCallClient {}
 
+class _PrivacyRequestGateway extends Mock implements PrivacyRequestGateway {}
+
 Future<void> _open(
   WidgetTester tester,
   TestSecureStorage storage, {
   TestLegalBundle? documents,
   ProfilePhotoPicker photoPicker = const _PhotoPicker(),
   RealtimeCallClient? realtimeCallClient,
+  PrivacyRequestGateway? privacyRequests,
 }) async {
   final dependencies = createDependencies(
     storage: storage,
@@ -70,6 +77,9 @@ Future<void> _open(
     profilePhotoPicker: photoPicker,
     realtimeCallClient: realtimeCallClient,
   );
+  if (privacyRequests != null) {
+    dependencies.registerSingleton<PrivacyRequestGateway>(privacyRequests);
+  }
   addTearDown(dependencies.reset);
   await tester.pumpWidget(App(key: UniqueKey(), dependencies: dependencies));
   await tester.pump(const Duration(seconds: 3));
@@ -103,17 +113,24 @@ Future<void> _submitSettings(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _confirmAdultAndAgree(WidgetTester tester) async {
-  final checkbox = find.byType(CheckboxListTile);
-  await tester.ensureVisible(checkbox);
-  await tester.pumpAndSettle();
-  if (tester.widget<CheckboxListTile>(checkbox).value != true) {
-    await tester.tap(checkbox);
-    await tester.pumpAndSettle();
-  }
-  expect(tester.widget<CheckboxListTile>(checkbox).value, isTrue);
+Future<void> _agreeToTerms(WidgetTester tester) async {
   final l10n = AppLocalizations.of(tester.element(find.byType(TermsScreen)));
-  await tester.tap(find.text(l10n.mockAgree));
+  final agreeButton = find.text(l10n.mockAgree);
+  await tester.ensureVisible(agreeButton);
+  await tester.pumpAndSettle();
+  await tester.tap(agreeButton);
+  await tester.pumpAndSettle();
+}
+
+/// 規約同意の次に表示される外部 AI 処理の一括同意画面で同意する。
+Future<void> _acceptExternalAi(WidgetTester tester) async {
+  final l10n = AppLocalizations.of(
+    tester.element(find.byType(ExternalAiConsentScreen)),
+  );
+  final accept = find.text(l10n.externalAiConsentAccept);
+  await tester.ensureVisible(accept);
+  await tester.pumpAndSettle();
+  await tester.tap(accept);
   await tester.pumpAndSettle();
 }
 
@@ -133,7 +150,7 @@ void main() {
     binding.platformDispatcher.views.first.resetDevicePixelRatio();
   });
 
-  testWidgets('起動時はスプラッシュを約3秒表示してから次の画面へ進む', (tester) async {
+  testWidgets('年齢確認なしでチュートリアルへ進む', (tester) async {
     final storage = TestSecureStorage();
     final dependencies = createDependencies(storage: storage);
     addTearDown(dependencies.reset);
@@ -147,13 +164,18 @@ void main() {
     expect(find.byType(TutorialScreen), findsOneWidget);
   });
 
-  testWidgets('職業と生年月日を設定したとき、再起動後も表示され個別に消去できる', (tester) async {
+  testWidgets('旧プロフィールの生年月日を復元時に消去し、以後の更新でも保存しない', (tester) async {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
       ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
       ..values[LocalProfileRepository.profileKey] =
-          '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
+          '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily","birthDate":"2000-02-29"}';
     await _open(tester, storage);
+    expect(
+      storage.values[LocalProfileRepository.profileKey],
+      isNot(contains('"birthDate"')),
+    );
     await tester.tap(find.text('設定'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('setting-profile-card')));
@@ -169,12 +191,7 @@ void main() {
     );
     await tester.tap(find.text('官公庁・公務員（外交官・海外勤務含む）').last);
     await tester.pumpAndSettle();
-    final birthDate = find.byKey(const ValueKey('profile-birth-date'));
-    await tester.ensureVisible(birthDate);
-    await tester.tap(birthDate);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('profile-birth-date')), findsNothing);
     final save = find.text('保存する');
     await tester.scrollUntilVisible(
       save,
@@ -195,7 +212,7 @@ void main() {
     );
     expect(
       storage.values[LocalProfileRepository.profileKey],
-      contains('"birthDate":'),
+      isNot(contains('"birthDate"')),
     );
 
     await _open(tester, storage);
@@ -213,10 +230,6 @@ void main() {
       scrollable: find.byType(Scrollable).last,
     );
     await tester.tap(find.text('選択しない').last);
-    await tester.pumpAndSettle();
-    final clear = find.text('生年月日を消去');
-    await tester.ensureVisible(clear);
-    await tester.tap(clear);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       save,
@@ -245,6 +258,7 @@ void main() {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
       ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage);
@@ -265,6 +279,7 @@ void main() {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
       ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage, realtimeCallClient: calling);
@@ -285,7 +300,7 @@ void main() {
     await tester.ensureVisible(feedback);
     await tester.tap(feedback);
     await tester.pumpAndSettle();
-    expect(find.textContaining('通話終了後に外部AIへ送って'), findsOneWidget);
+    expect(find.textContaining('通話終了後にOpenAIへ送って'), findsOneWidget);
     await tester.tap(find.text('閉じる'));
     await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(feedback).value, isFalse);
@@ -323,6 +338,7 @@ void main() {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
       ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"元の名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage);
@@ -367,6 +383,7 @@ void main() {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
       ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage, photoPicker: _PhotoPicker(photo));
@@ -393,6 +410,7 @@ void main() {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
       ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage, photoPicker: _PhotoPicker(photo));
@@ -456,6 +474,7 @@ void main() {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
       ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"元の名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage);
@@ -503,6 +522,7 @@ void main() {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
       ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"元の名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage);
@@ -529,18 +549,20 @@ void main() {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
       ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"元の名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage);
     await tester.tap(find.text('設定'));
     await tester.pumpAndSettle();
-    for (final label in ['名前', '言語', '職業', '生年月日', '会話モード']) {
+    for (final label in ['名前', '言語', '職業', '会話モード']) {
       final tile = find.widgetWithText(ListTile, label);
       await tester.ensureVisible(tile);
       await tester.tap(tile);
       await tester.pumpAndSettle();
       expect(find.byType(SettingScreen), findsOneWidget);
     }
+    expect(find.text('生年月日'), findsNothing);
     final subscription = find.widgetWithText(ListTile, 'サブスクリプション');
     await tester.scrollUntilVisible(
       subscription,
@@ -579,6 +601,7 @@ void main() {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
       ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage);
@@ -610,6 +633,7 @@ void main() {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
       ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
     final savedSettings = Map.of(storage.values);
@@ -691,6 +715,7 @@ void main() {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
       ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage);
@@ -712,10 +737,41 @@ void main() {
     expect(storage.writeCount, 0);
   });
 
+  testWidgets('問い合わせ導線は外部フォームを案内し、URL 未設定なら失敗を表示する', (tester) async {
+    final storage = TestSecureStorage()
+      ..values[LocalStartupRepository.tutorialKey] = 'true'
+      ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
+      ..values[LocalProfileRepository.profileKey] =
+          '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
+    await _open(tester, storage, privacyRequests: _PrivacyRequestGateway());
+    await tester.tap(find.text('設定'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('お問い合わせ'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(SettingScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.ensureVisible(find.text('お問い合わせ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('お問い合わせ'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PrivacyRequestScreen), findsOneWidget);
+    await tester.tap(find.text('問い合わせフォームを開く'));
+    await tester.pumpAndSettle();
+    expect(find.text('利用できません。時間をおいて再試行してください。'), findsOneWidget);
+  });
+
   testWidgets('設定からチュートリアルを開くとき、完了状態を変更せず戻れる', (tester) async {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
       ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage);
@@ -748,7 +804,9 @@ void main() {
 
     await _open(tester, storage);
     expect(find.byType(TermsScreen), findsOneWidget);
-    await _confirmAdultAndAgree(tester);
+    await _agreeToTerms(tester);
+
+    await _acceptExternalAi(tester);
     expect(find.byType(InitialSettingsScreen), findsOneWidget);
     expect(
       storage.values[LocalStartupRepository.consentKey],
@@ -773,11 +831,11 @@ void main() {
       learningLanguage: LearningLanguage.en,
       conversationMode: ConversationMode.daily,
       occupation: null,
-      birthDate: null,
     ));
     await _open(tester, storage);
     expect(find.byType(HomeScreen), findsOneWidget);
-    expect(storage.writeCount, 3);
+    // チュートリアル完了・規約同意・外部 AI 同意・プロフィールの4回。
+    expect(storage.writeCount, 4);
   });
 
   testWidgets('保存失敗のとき、各画面に留まり入力を保持して再試行できる', (tester) async {
@@ -794,14 +852,16 @@ void main() {
     await tester.tap(find.text('さっそく始める'));
     await tester.pumpAndSettle();
     storage.failWrites = true;
-    await _confirmAdultAndAgree(tester);
+    await _agreeToTerms(tester);
     expect(find.byType(TermsScreen), findsOneWidget);
     expect(
       storage.values.containsKey(LocalStartupRepository.consentKey),
       isFalse,
     );
     storage.failWrites = false;
-    await _confirmAdultAndAgree(tester);
+    await _agreeToTerms(tester);
+
+    await _acceptExternalAi(tester);
 
     await _submitSettings(tester);
     expect(find.byType(InitialSettingsScreen), findsOneWidget);
@@ -865,7 +925,9 @@ void main() {
     bundle.failLoads = false;
     await tester.tap(find.text('再試行'));
     await tester.pumpAndSettle();
-    await _confirmAdultAndAgree(tester);
+    await _agreeToTerms(tester);
+
+    await _acceptExternalAi(tester);
     expect(find.byType(InitialSettingsScreen), findsOneWidget);
   });
 
@@ -914,6 +976,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TermsScreen), findsOneWidget);
     storage.values[LocalStartupRepository.consentKey] = currentLegalVersion;
+
+    storage.values[ExternalAiConsent.storageKey] =
+        ExternalAiConsent.noticeVersion;
     await _open(tester, storage);
     router = GoRouter.of(tester.element(find.byType(InitialSettingsScreen)));
     router.go('/home');
@@ -924,7 +989,8 @@ void main() {
   testWidgets('利用権未確認のとき、有料選択を変更せず再試行後も入力を保つ', (tester) async {
     final storage = TestSecureStorage()
       ..values[LocalStartupRepository.tutorialKey] = 'true'
-      ..values[LocalStartupRepository.consentKey] = currentLegalVersion;
+      ..values[LocalStartupRepository.consentKey] = currentLegalVersion
+      ..values[ExternalAiConsent.storageKey] = ExternalAiConsent.noticeVersion;
     await _open(tester, storage);
     await tester.enterText(find.byType(TextFormField), '入力保持');
     await tester.ensureVisible(find.byKey(const ValueKey('language-ko')));
@@ -995,7 +1061,9 @@ void main() {
       );
       await tester.tap(find.text(l10n.mockGetStarted));
       await tester.pumpAndSettle();
-      await _confirmAdultAndAgree(tester);
+      await _agreeToTerms(tester);
+
+      await _acceptExternalAi(tester);
       expect(find.byType(InitialSettingsScreen), findsOneWidget);
       await tester.enterText(find.byType(TextFormField), 'テスト');
       await tester.drag(find.byType(ListView), const Offset(0, -400));

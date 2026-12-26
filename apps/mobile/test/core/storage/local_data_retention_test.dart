@@ -10,18 +10,21 @@ class _Target implements ExpiringLocalData {
 }
 
 class _FailingTarget implements ExpiringLocalData {
+  int attempts = 0;
+
   @override
-  Future<void> deleteExpired(DateTime now) async => throw StateError('failed');
+  Future<void> deleteExpired(DateTime now) async {
+    attempts++;
+    throw StateError('failed');
+  }
 }
 
 void main() {
-  test('自動削除は日付ごとに1回だけ実行し、失敗した対象があっても続ける', () async {
+  test('復帰ごとに期限削除を再試行し、失敗した対象があっても続ける', () async {
     var now = DateTime(2026, 6, 1, 8);
     final target = _Target();
-    final retention = LocalDataRetention([
-      _FailingTarget(),
-      target,
-    ], clock: () => now);
+    final failing = _FailingTarget();
+    final retention = LocalDataRetention([failing, target], clock: () => now);
 
     await retention.runIfDue();
     now = DateTime(2026, 6, 1, 23, 59);
@@ -31,8 +34,10 @@ void main() {
 
     expect(target.calls, [
       DateTime(2026, 6, 1, 8).toUtc(),
+      DateTime(2026, 6, 1, 23, 59).toUtc(),
       DateTime(2026, 6, 2, 0, 1).toUtc(),
     ]);
+    expect(failing.attempts, 3);
   });
 
   test('cipher_version が空なら SQLCipher 無効として扱う', () {

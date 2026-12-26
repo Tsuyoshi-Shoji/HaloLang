@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_approved:
-        description: 法務承認・公開窓口・Cognito再認証付き削除フォームの運用確認が完了した場合のみ有効にする
+        description: 法務承認・問い合わせ窓口と個人情報請求の運用確認が完了した場合のみ有効にする
         required: true
         type: boolean
         default: false
@@ -41,7 +41,7 @@ jobs:
         with:
           node-version: '24'
       - name: Test static site generator
-        run: node --test apps/legal-site/test/build.node.mjs
+        run: node --test apps/legal-site/test/build.node.mjs apps/legal-site/test/contact-form.node.mjs
       - name: Build draft preview
         run: node apps/legal-site/scripts/build.mjs --mode preview --out-dir "$RUNNER_TEMP/halolang-legal-site-preview"
 
@@ -52,10 +52,10 @@ jobs:
         inputs.publish_approved == true &&
         github.ref == 'refs/heads/main' &&
         vars.LEGAL_SITE_APPROVED == 'true' &&
-        vars.ACCOUNT_DELETION_VERIFIED == 'true' &&
-        vars.ACCOUNT_DELETION_URL != '' &&
-        vars.APPROVED_LEGAL_VERSION != '' &&
-        vars.SUPPORT_EMAIL != ''
+        vars.CONTACT_FORM_VERIFIED == 'true' &&
+        vars.CONTACT_FORM_URL != '' &&
+        vars.CONTACT_API_ORIGIN != '' &&
+        vars.APPROVED_LEGAL_VERSION != ''
       }}
     needs: verify
     runs-on: ubuntu-latest
@@ -77,8 +77,8 @@ jobs:
       - name: Build approved production site
         env:
           APPROVED_LEGAL_VERSION: ${{ vars.APPROVED_LEGAL_VERSION }}
-          ACCOUNT_DELETION_URL: ${{ vars.ACCOUNT_DELETION_URL }}
-          SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
+          CONTACT_FORM_URL: ${{ vars.CONTACT_FORM_URL }}
+          CONTACT_API_ORIGIN: ${{ vars.CONTACT_API_ORIGIN }}
         run: node apps/legal-site/scripts/build.mjs --mode production --out-dir apps/legal-site/_site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

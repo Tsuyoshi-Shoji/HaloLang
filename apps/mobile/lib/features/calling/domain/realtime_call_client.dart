@@ -1,17 +1,22 @@
 import 'dart:typed_data';
 
 import 'package:halolang/core/models/learning_preferences.dart';
+import 'package:halolang/features/chat/domain/chat_scenario.dart';
 
 class RealtimeCallRequest {
   const RealtimeCallRequest({
     required this.learningLanguage,
     required this.conversationMode,
     required this.voiceType,
+    this.collectFeedback = false,
+    this.scenario,
   });
 
   final LearningLanguage learningLanguage;
   final ConversationMode conversationMode;
   final CallVoiceType voiceType;
+  final bool collectFeedback;
+  final ChatScenario? scenario;
 }
 
 enum CallVoiceType { male, female }
@@ -26,6 +31,14 @@ abstract interface class RealtimeCallClient {
   Future<void> sendAudio(Uint8List bytes);
 
   Future<void> close();
+}
+
+abstract interface class RealtimeCallTurnControl {
+  Future<void> finishInputTurn();
+}
+
+abstract interface class ManualCallMicrophoneLifecycle {
+  void prepareInputTurn();
 }
 
 abstract interface class CallMicrophoneLifecycle {
@@ -87,6 +100,9 @@ enum RealtimeCallRole { user, assistant }
 
 enum RealtimeCallFailureKind {
   notConfigured,
+
+  /// 外部 AI 処理の初回一括同意（現行版）がないため、接続前に拒否した。
+  externalAiConsentRequired,
   notAuthorized,
   safetyCheckUnavailable,
   unavailable,

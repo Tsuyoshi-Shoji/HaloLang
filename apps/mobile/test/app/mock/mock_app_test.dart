@@ -221,6 +221,8 @@ void main() {
             )
             .first,
       );
+      // scrollUntilVisible は最後のスクロール後に再描画しないため、配置を確定させる。
+      await tester.pumpAndSettle();
       expect(button.hitTestable(), findsOneWidget, reason: route);
       expect(MediaQuery.textScalerOf(tester.element(button)).scale(16), 24);
       expect(tester.takeException(), isNull, reason: route);
@@ -233,7 +235,7 @@ void main() {
     for (final (label, screen, index) in [
       ('チャット', MockChatListScreen, 0),
       ('通話', MockCallListScreen, 1),
-      ('学習カレンダー', MockCalendarScreen, 2),
+      ('カレンダー', MockCalendarScreen, 2),
       ('設定', MockSettingScreen, 3),
     ]) {
       final navigation = find.byType(AppNavigation);
@@ -247,12 +249,12 @@ void main() {
     }
   });
 
-  testWidgets('プロフィールカードから詳細を開き職業と生年月日を選べる', (tester) async {
+  testWidgets('プロフィールカードから詳細を開き職業を選べる', (tester) async {
     await _open(tester, '/settings');
     expect(find.text('名前'), findsOneWidget);
     expect(find.text('言語'), findsOneWidget);
     expect(find.text('職業'), findsOneWidget);
-    expect(find.text('生年月日'), findsOneWidget);
+    expect(find.text('生年月日'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('setting-profile-card')));
     await tester.pumpAndSettle();
@@ -263,12 +265,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('学生・就職活動'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('profile-birth-date')));
-    await tester.pumpAndSettle();
-    final datePicker = find.byType(DatePickerDialog);
-    expect(datePicker, findsOneWidget);
-    Navigator.of(tester.element(datePicker)).pop();
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('profile-birth-date')), findsNothing);
   });
 
   testWidgets('ログインボタンはデータ管理の下にあり、ホームに設定注記を表示する', (tester) async {
@@ -389,10 +386,6 @@ void main() {
     await tester.tap(find.text('さっそく始める'));
     await tester.pumpAndSettle();
     expect(find.byType(MockTermsScreen), findsOneWidget);
-    final ageConfirmation = find.byType(CheckboxListTile);
-    await tester.ensureVisible(ageConfirmation);
-    await tester.tap(ageConfirmation);
-    await tester.pumpAndSettle();
     await tester.tap(find.text('同意して続ける'));
     await tester.pumpAndSettle();
     expect(find.byType(MockInitialSettingsScreen), findsOneWidget);

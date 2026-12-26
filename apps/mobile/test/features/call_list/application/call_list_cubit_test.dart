@@ -18,7 +18,6 @@ void main() {
     learningLanguage: LearningLanguage.ko,
     conversationMode: ConversationMode.business,
     occupation: null,
-    birthDate: null,
   );
 
   test('利用権が不明なとき、保存済みの言語とモードを保持する', () async {

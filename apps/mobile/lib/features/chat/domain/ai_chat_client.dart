@@ -21,6 +21,7 @@ class ChatGenerationRequest {
     required this.history,
     this.continuation = false,
     this.scenario,
+    this.reviewVocabularyIds = const [],
   });
 
   final String requestId;
@@ -34,6 +35,7 @@ class ChatGenerationRequest {
   final List<ChatHistoryMessage> history;
   final bool continuation;
   final ChatScenario? scenario;
+  final List<String> reviewVocabularyIds;
 }
 
 class ChatHistoryMessage {
@@ -63,6 +65,9 @@ final class ChatResponseCompleted extends ChatGenerationEvent {
 
 enum ChatFailureKind {
   notConfigured,
+
+  /// 外部 AI 処理の初回一括同意（現行版）がないため、送信前に拒否した。
+  externalAiConsentRequired,
   invalidInput,
   authentication,
   appCheck,

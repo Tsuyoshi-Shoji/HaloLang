@@ -35,6 +35,26 @@ flutter run
 
 現行設計は端末内の音声認識・合成とテキスト通話 API を使用する。通話 API は端末トークン方式への作り直し中のため、現在は通話を利用不可として表示する。旧 WebRTC・音声中継の設定では通話や販売を有効にしない。Android デバッグ検証には、承認済みの署名付きモデル一式、検証 API の設定、利用権と原価保護の設定が必要。モデルは未同梱であり、実音声や認証済み結合は未確認。詳細と公開前の条件は `docs/architecture/016_on_device_voice_implementation.md` を参照。
 
+### Qwen 安全性・性能検証（debug 専用）
+
+検証用 API と Qwen 中継が準備済みの場合に限り、Qwen Realtime の入力文字起こし＋OpenAI Moderation を実機で検証できる。`API_BASE_URL` は端末トークンを発行する検証 API、`QWEN_VALIDATION_WS_URL` は `wss://localhost:<port>/v1/validation/qwen-call` のローカル中継に設定する。秘密鍵・Qwen/OpenAI API キーをアプリや `--dart-define` に含めない。
+
+```powershell
+flutter run -d "<AndroidデバイスID>" --debug `
+  "--dart-define=API_BASE_URL=<検証 API の HTTPS URL>" `
+  "--dart-define=API_LOCAL_CA_BASE64=<ローカル CA の DER base64>" `
+  "--dart-define=ENABLE_QWEN_VALIDATION_CALLS=true" `
+  "--dart-define=QWEN_VALIDATION_WS_URL=wss://localhost:8444/v1/validation/qwen-call"
+```
+
+このモードではマイクがオンの間は音声を送信し、話し終わりを Qwen が自動検出する。ミュートは送信を停止し、発話の確定操作ではない。検査合格後にだけ応答が生成・再生される。検証端末・承認済み音声に限定し、Qwen/Moderation の処理条件と費用を確認する。通常ビルドでは有効にならず、商用通話の有効化や公開承認を意味しない。
+
+チャット・Qwen 通話の振り返りも検証する場合は、ローカル API の `LOCAL_VALIDATION_FEEDBACK_SUBJECT` と `LOCAL_VALIDATION_CALL_SUBJECT` を同じ検証用 ID に設定し、アプリのビルドに `--dart-define=ENABLE_CHAT_FEEDBACK=true` を追加する。通話では設定画面の説明に同意して有効化し、安全性検査に合格した利用者発話だけを端末メモリで一時収集する。終了後に OpenAI へ送り、結果を端末に保存する。字幕には利用者の発話を表示しない。通話中の切替は未対応のため、開始前に設定する。これは指定端末限定のローカル検証であり、商用販売を有効化しない。
+
+ローカル API の検証用通話権限を使う場合は、さらに `LOCAL_VALIDATION_DEVICE_ID` にサーバーの `LOCAL_VALIDATION_CALL_SUBJECT` と同じ検証用 UUID v4 を指定する。debug ビルドかつローカル API・ローカル中継の組み合わせだけで有効になり、実端末 ID や購入状態は変更しない。検証通話の同意は端末内音声通話の同意と別に保存する。これは端末の真正性や商用の購入検証を代替しない。
+
+同じローカル検証構成で `ENABLE_ALL_PLAN_VALIDATION=true` を指定すると、サーバーが検証端末を許可した場合に限り、チャット等でも Premium 相当の機能を確認できる。ローカル API 側にも `LOCAL_VALIDATION_ALL_FEATURES=true` が必要。プランの切替や実購入の検証ではなく、販売停止・商用通話無効は変わらない。ローカルサービスは同じ PC の利用者から接続される可能性があるため、共有環境では管理された検証に限る。
+
 iOS の Swift Package 版 `permission_handler_apple` は、Flutter プロジェクトからのビルドでは `Info.plist` のマイク用途説明を検出して権限を有効にする。Xcode.app から直接ビルドする場合は自動検出できないため、Xcode の起動前に `launchctl setenv PERMISSION_HANDLER_INFO_PLIST` で `ios/Runner/Info.plist` の絶対パスを設定し、パッケージ設定を再評価する。未設定ではマイク権限が無効として扱われる場合がある。iOS 実機では未検証。
 
 ### Android 実音声の検証手順（前提未充足）
@@ -109,6 +129,18 @@ Google Play App Signing に登録したアップロード鍵を、承認済み�
 ```powershell
 flutter build appbundle --release --obfuscate --split-debug-info="<リポジトリ外のシンボル保存先>"
 ```
+
+### 初回の準備（鍵の作成・AAB の作成・アップロードは、それぞれ責任者の承認後に行う）
+
+1. アップロード鍵を作成する。保存先はリポジトリ外かつ OneDrive などの同期フォルダー外とし、鍵とパスワードを別々の安全な場所にバックアップする。
+   `keytool -genkeypair -v -keystore "<リポジトリ外>\halolang-upload.jks" -alias <エイリアス> -keyalg RSA -keysize 2048 -validity 10000`
+2. Play Console でアプリを作成するときに Play App Signing を使う（Google がアプリ署名鍵を管理し、上記はアップロード鍵として使う）。アップロード鍵を紛失・漏洩した場合は、Play Console から再設定を依頼する。
+3. AAB を作る前に、次を確認する。
+   - リリース版は `currentLegalVersion` と `approvedLegalVersion`（`lib\features\terms\domain\legal_documents.dart`）が一致しないと、法務未承認の画面だけを表示する。法務文書の承認後に `approvedLegalVersion` を設定する。
+   - `pubspec.yaml` の `version`（`+` の後ろが versionCode）を、アップロードのたびに増やす。
+   - 有効にする機能の `--dart-define`（`API_BASE_URL`、`ENABLE_STORE_BILLING`、`ENABLE_PRIVACY_REQUESTS`、`ENABLE_CHAT_FEEDBACK`、`CONTACT_FORM_URL` など）を、テスト範囲の決定に合わせて決める。検証用の設定（`ENABLE_QWEN_VALIDATION_CALLS`、`ENABLE_ALL_PLAN_VALIDATION`、`ENABLE_ON_DEVICE_VALIDATION_CALLS`、`API_LOCAL_CA_BASE64`）はデバッグビルドでのみ有効になる。
+4. 作成した AAB を `bundletool` などで確認する（applicationId `app.halolang.mobile`、versionCode、署名がアップロード鍵であること、統合 Manifest の権限）。
+5. リポジトリが OneDrive 配下にあると、`build\` 内のファイルがロックされてビルドが失敗することがある。その場合は `android\gradlew.bat --stop` の後に該当フォルダーを削除して再実行する。
 
 ## 確認コマンド
 

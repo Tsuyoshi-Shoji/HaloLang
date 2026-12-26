@@ -6,6 +6,7 @@ import 'package:halolang/core/models/learning_preferences.dart';
 import 'package:halolang/core/presentation/learning_preferences_presentation.dart';
 import 'package:halolang/core/presentation/widgets/app_scaffold.dart';
 import 'package:halolang/features/feedback/domain/conversation_feedback.dart';
+import 'package:halolang/features/feedback/presentation/widgets/feedback_details.dart';
 import 'package:halolang/features/setting/application/fetch_entitlement_use_case.dart';
 
 class FeedbackScreen extends StatefulWidget {
@@ -127,7 +128,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               FeedbackFailure.unavailable => l10n.chatServiceUnavailable,
             }),
           if (feedback != null) ...[
-            _FeedbackResult(feedback: feedback),
+            FeedbackDetails(feedback: feedback, showCreatedAt: true),
             TextButton(
               onPressed: _busy ? null : () => _confirm(delete: true),
               child: Text(l10n.mockDeleteFeedback),
@@ -147,39 +148,6 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             ),
         ],
       ),
-    );
-  }
-}
-
-class _FeedbackResult extends StatelessWidget {
-  const _FeedbackResult({required this.feedback});
-
-  final ConversationFeedback feedback;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          MaterialLocalizations.of(
-            context,
-          ).formatMediumDate(feedback.createdAt.toLocal()),
-        ),
-        for (final axis in FeedbackAxis.values)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(l10n.mockFeedbackAxis(axis.name)),
-            trailing: Text(switch (feedback.scores[axis]) {
-              final score? => l10n.mockScore(score),
-              null => l10n.feedbackUnscored,
-            }),
-          ),
-        if (feedback.hints.isNotEmpty) SectionTitle(l10n.mockHints),
-        for (final hint in feedback.hints)
-          Text(l10n.feedbackPracticeHint(hint.name)),
-      ],
     );
   }
 }

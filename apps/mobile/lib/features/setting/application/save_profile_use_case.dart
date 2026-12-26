@@ -10,7 +10,6 @@ class SaveProfileUseCase {
 
   Future<Result<void>> call(Profile profile, {required Plan? confirmedPlan}) {
     if (!isValidDisplayName(profile.displayName) ||
-        !isValidBirthDate(profile.birthDate) ||
         !canSelectPreferences(
           confirmedPlan,
           profile.learningLanguage,
@@ -23,7 +22,6 @@ class SaveProfileUseCase {
       learningLanguage: profile.learningLanguage,
       conversationMode: profile.conversationMode,
       occupation: profile.occupation,
-      birthDate: profile.birthDate,
     ));
   }
 }

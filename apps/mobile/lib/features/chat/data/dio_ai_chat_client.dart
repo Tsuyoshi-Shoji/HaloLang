@@ -161,6 +161,8 @@ class DioAiChatClient implements AiChatClient {
     'message': {'id': request.messageId, 'text': request.messageText},
     if (serverManagedHistory) 'continuation': request.continuation,
     if (request.scenario case final scenario?) 'scenario': scenario.toJson(),
+    if (request.reviewVocabularyIds.isNotEmpty)
+      'reviewVocabularyIds': request.reviewVocabularyIds,
     'history': [
       if (!serverManagedHistory)
         for (final message in request.history)

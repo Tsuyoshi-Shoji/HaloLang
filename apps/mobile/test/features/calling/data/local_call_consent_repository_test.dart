@@ -35,4 +35,19 @@ void main() {
       false,
     );
   });
+
+  test('異なる通話方式の同意は共有しない', () async {
+    final store = SecureSettingsStore(TestSecureStorage());
+    final onDevice = LocalCallConsentRepository(store);
+    final validation = LocalCallConsentRepository(
+      store,
+      key: 'halolang.qwen_validation_call_consent',
+      noticeVersion: '1',
+    );
+    expect(await onDevice.acceptCurrentNotice(), isA<Success<void>>());
+    expect(
+      (await validation.hasCurrentConsent() as Success<bool>).value,
+      false,
+    );
+  });
 }

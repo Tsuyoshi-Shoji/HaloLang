@@ -62,4 +62,18 @@ void main() {
       feedback: false,
     ));
   });
+
+  test('旧版の告知に同意済みでも新しい告知への同意は必要になる', () async {
+    final storage = TestSecureStorage()
+      ..values[LocalCallPreferencesRepository.key] =
+          '{"schemaVersion":1,"subtitles":false,"translation":true,"feedback":true,"feedbackNoticeVersion":1}';
+    final repository = LocalCallPreferencesRepository(
+      SecureSettingsStore(storage),
+    );
+    expect((await repository.load() as Success<CallPreferences>).value, (
+      subtitles: false,
+      translation: true,
+      feedback: false,
+    ));
+  });
 }

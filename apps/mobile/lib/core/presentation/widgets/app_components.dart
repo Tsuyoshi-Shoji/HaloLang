@@ -278,7 +278,7 @@ class AppNavigation extends StatelessWidget {
       (
         Icons.calendar_month_outlined,
         Icons.calendar_month_rounded,
-        context.l10n.calendarTitle,
+        context.l10n.calendarNavigationLabel,
         '/calendar',
       ),
       (

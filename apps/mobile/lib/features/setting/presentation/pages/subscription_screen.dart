@@ -1,22 +1,27 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:halolang/core/errors/result.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
 import 'package:halolang/core/presentation/learning_preferences_presentation.dart';
 import 'package:halolang/core/presentation/widgets/app_scaffold.dart';
 import 'package:halolang/features/setting/application/fetch_entitlement_use_case.dart';
 import 'package:halolang/features/setting/domain/store_subscriptions.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class SubscriptionScreen extends StatefulWidget {
   const SubscriptionScreen({
     required this.subscriptions,
     required this.fetchEntitlement,
+    this.launchStoreUrl,
     super.key,
   });
 
   final StoreSubscriptions? subscriptions;
   final FetchEntitlementUseCase fetchEntitlement;
+  final Future<bool> Function(Uri)? launchStoreUrl;
 
   @override
   State<SubscriptionScreen> createState() => _SubscriptionScreenState();
@@ -30,6 +35,22 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   bool _busy = false;
   bool _restorePending = false;
   bool _salesPaused = false;
+  bool _storeLaunchFailed = false;
+
+  Future<void> _openStoreUrl(Uri url) async {
+    var opened = false;
+    try {
+      opened = await (widget.launchStoreUrl ?? _launchExternalUrl)(url);
+    } on PlatformException {
+      opened = false;
+    } on MissingPluginException {
+      opened = false;
+    }
+    if (mounted) setState(() => _storeLaunchFailed = !opened);
+  }
+
+  Future<bool> _launchExternalUrl(Uri url) =>
+      launchUrl(url, mode: LaunchMode.externalApplication);
 
   @override
   void initState() {
@@ -77,9 +98,13 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
         _salesPaused = false;
       });
     }
-  });
+  }, isCatalogLoad: true);
 
-  Future<void> _run(Future<void> Function() action) async {
+  // 販売状態は商品一覧の取得結果だけで更新し、復元や購入の失敗で販売停止の表示を消さない。
+  Future<void> _run(
+    Future<void> Function() action, {
+    bool isCatalogLoad = false,
+  }) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
@@ -93,7 +118,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             _status = null;
           } else {
             _offers = const [];
-            _salesPaused = false;
+            if (isCatalogLoad) _salesPaused = false;
             _status = SubscriptionUpdate.unavailable;
           }
           _restorePending = false;
@@ -105,10 +130,38 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   }
 
   void _startPurchase(Plan plan) {
+    if (_busy ||
+        _status == SubscriptionUpdate.pending ||
+        _salesPaused ||
+        _plan != Plan.free ||
+        plan == Plan.free ||
+        !_offers.any((offer) => offer.plan == plan)) {
+      return;
+    }
     unawaited(
       _run(() async {
         setState(() => _status = SubscriptionUpdate.pending);
         await widget.subscriptions?.buy(plan);
+      }),
+    );
+  }
+
+  void _startPlanChange(Plan plan) {
+    final currentPlan = _plan;
+    if (_busy ||
+        _status == SubscriptionUpdate.pending ||
+        _salesPaused ||
+        currentPlan == null ||
+        currentPlan == Plan.free ||
+        plan == Plan.free ||
+        plan == currentPlan ||
+        !_offers.any((offer) => offer.plan == plan)) {
+      return;
+    }
+    unawaited(
+      _run(() async {
+        setState(() => _status = SubscriptionUpdate.pending);
+        await widget.subscriptions?.changePlan(plan);
       }),
     );
   }
@@ -129,6 +182,25 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final plan = _plan;
+    final storeUrls = kIsWeb
+        ? null
+        : switch (defaultTargetPlatform) {
+            TargetPlatform.iOS => (
+              management: Uri.https('apps.apple.com', '/account/subscriptions'),
+              refund: Uri.https('reportaproblem.apple.com', '/'),
+            ),
+            TargetPlatform.android => (
+              management: Uri.https(
+                'play.google.com',
+                '/store/account/subscriptions',
+              ),
+              refund: Uri.https(
+                'support.google.com',
+                '/googleplay/answer/2479637',
+              ),
+            ),
+            _ => null,
+          };
     final status = switch (_status) {
       SubscriptionUpdate.pending => l10n.subscriptionPending,
       SubscriptionUpdate.canceled => l10n.subscriptionCanceled,
@@ -182,8 +254,12 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                           ),
                           for (final offer in _offers.where(
                             (offer) => offer.plan == itemPlan,
-                          ))
+                          )) ...[
                             Text(l10n.subscriptionMonthlyPrice(offer.price)),
+                            if (offer.hasTrial)
+                              Text(l10n.subscriptionTrialNotice),
+                            Text(l10n.mockRenewalNotice),
+                          ],
                           if (itemPlan != Plan.free &&
                               plan == Plan.free &&
                               _offers.any((offer) => offer.plan == itemPlan))
@@ -196,6 +272,21 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                                       _startPurchase(itemPlan);
                                     },
                               child: Text(l10n.mockPurchase),
+                            ),
+                          if (itemPlan != Plan.free &&
+                              plan != null &&
+                              plan != Plan.free &&
+                              itemPlan != plan &&
+                              _offers.any((offer) => offer.plan == itemPlan))
+                            FilledButton(
+                              onPressed:
+                                  _busy || _status == SubscriptionUpdate.pending
+                                  ? null
+                                  : () {
+                                      Navigator.pop(context);
+                                      _startPlanChange(itemPlan);
+                                    },
+                              child: Text(l10n.subscriptionChangePlan),
                             ),
                           if (_salesPaused) Text(l10n.subscriptionSalesPaused),
                         ],
@@ -217,6 +308,40 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
               subtitle: Text(l10n.subscriptionMonthlyPrice(offer.price)),
             ),
           Text(l10n.mockRenewalNotice),
+          if (storeUrls != null) ...[
+            Text(l10n.subscriptionDeletionNotice),
+            Text(l10n.subscriptionRefundNotice),
+            SelectionArea(
+              child: Text(
+                l10n.subscriptionExternalDestination(
+                  storeUrls.management.toString(),
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () => unawaited(_openStoreUrl(storeUrls.management)),
+              child: Text(l10n.subscriptionManageInStore),
+            ),
+            SelectionArea(
+              child: Text(
+                l10n.subscriptionExternalDestination(
+                  storeUrls.refund.toString(),
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () => unawaited(_openStoreUrl(storeUrls.refund)),
+              child: Text(l10n.subscriptionRequestRefund),
+            ),
+            if (_storeLaunchFailed)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(l10n.subscriptionStoreOpenFailed),
+                ),
+              ),
+          ],
           TextButton(
             onPressed: _busy || widget.subscriptions == null
                 ? null

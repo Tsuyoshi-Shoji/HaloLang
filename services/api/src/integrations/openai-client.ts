@@ -9,6 +9,7 @@ export interface AiProvider {
     readonly instructions: string;
     readonly learningLanguage: LearningLanguage;
     readonly reasoningEffort?: 'low';
+    readonly maxOutputTokens?: number;
     readonly messages: readonly {
       readonly role: HistoryRole;
       readonly content: string;
@@ -57,6 +58,7 @@ export class OpenAiClient implements AiProvider {
     readonly instructions: string;
     readonly learningLanguage: LearningLanguage;
     readonly reasoningEffort?: 'low';
+    readonly maxOutputTokens?: number;
     readonly messages: readonly {
       readonly role: HistoryRole;
       readonly content: string;
@@ -69,7 +71,7 @@ export class OpenAiClient implements AiProvider {
         instructions: input.instructions,
         input: input.messages,
         ...(input.reasoningEffort ? { reasoning: { effort: input.reasoningEffort } } : {}),
-        max_output_tokens: MAX_CHAT_OUTPUT_TOKENS,
+        max_output_tokens: input.maxOutputTokens ?? MAX_CHAT_OUTPUT_TOKENS,
         store: false,
       },
       this.requestTimeoutMs,
@@ -120,9 +122,127 @@ export class LocalMockAiProvider implements AiProvider {
   }
 
   async generate(input: {
+    readonly instructions: string;
     readonly learningLanguage: LearningLanguage;
     readonly messages: readonly { readonly content: string }[];
   }): Promise<string> {
+    if (input.instructions.includes('"evidenceMessageIndices"')) {
+      const feedback: Record<LearningLanguage, string> = {
+        ja: JSON.stringify({
+          scores: {
+            vocabulary: 3,
+            structure: 3,
+            clarity: 3,
+            grammar: 3,
+            naturalness: 3,
+          },
+          reasons: {
+            vocabulary: '複数の語彙を使っています。',
+            structure: '発言の流れが分かります。',
+            clarity: '内容を読み取れます。',
+            grammar: '文の形は概ね整っています。',
+            naturalness: '自然な表現が見られます。',
+          },
+          evidenceMessageIndices: {
+            vocabulary: [0],
+            structure: [0],
+            clarity: [0],
+            grammar: [0],
+            naturalness: [0],
+          },
+          strength: '経験を伝える表現ができています。',
+          strengthEvidenceMessageIndices: [0],
+          nextStep: '理由を一つ添えて説明してみましょう。',
+          nextStepEvidenceMessageIndices: [0],
+          hints: ['addReason'],
+        }),
+        en: JSON.stringify({
+          scores: {
+            vocabulary: 3,
+            structure: 3,
+            clarity: 3,
+            grammar: 3,
+            naturalness: 3,
+          },
+          reasons: {
+            vocabulary: 'You use several relevant words.',
+            structure: 'The ideas follow a clear order.',
+            clarity: 'The main point is understandable.',
+            grammar: 'The sentence forms are generally clear.',
+            naturalness: 'Some common expressions are used.',
+          },
+          evidenceMessageIndices: {
+            vocabulary: [0],
+            structure: [0],
+            clarity: [0],
+            grammar: [0],
+            naturalness: [0],
+          },
+          strength: 'You can describe an experience clearly.',
+          strengthEvidenceMessageIndices: [0],
+          nextStep: 'Try adding one reason to an opinion.',
+          nextStepEvidenceMessageIndices: [0],
+          hints: ['addReason'],
+        }),
+        'zh-Hans': JSON.stringify({
+          scores: {
+            vocabulary: 3,
+            structure: 3,
+            clarity: 3,
+            grammar: 3,
+            naturalness: 3,
+          },
+          reasons: {
+            vocabulary: '使用了多种相关词语。',
+            structure: '表达顺序清晰。',
+            clarity: '主要内容容易理解。',
+            grammar: '句子结构总体清楚。',
+            naturalness: '使用了一些常见表达。',
+          },
+          evidenceMessageIndices: {
+            vocabulary: [0],
+            structure: [0],
+            clarity: [0],
+            grammar: [0],
+            naturalness: [0],
+          },
+          strength: '你能清楚地描述经历。',
+          strengthEvidenceMessageIndices: [0],
+          nextStep: '试着为观点补充一个理由。',
+          nextStepEvidenceMessageIndices: [0],
+          hints: ['addReason'],
+        }),
+        ko: JSON.stringify({
+          scores: {
+            vocabulary: 3,
+            structure: 3,
+            clarity: 3,
+            grammar: 3,
+            naturalness: 3,
+          },
+          reasons: {
+            vocabulary: '주제에 맞는 여러 단어를 사용합니다.',
+            structure: '내용의 순서가 분명합니다.',
+            clarity: '핵심 내용을 이해할 수 있습니다.',
+            grammar: '문장 형태가 대체로 명확합니다.',
+            naturalness: '일상적인 표현을 사용합니다.',
+          },
+          evidenceMessageIndices: {
+            vocabulary: [0],
+            structure: [0],
+            clarity: [0],
+            grammar: [0],
+            naturalness: [0],
+          },
+          strength: '경험을 명확하게 설명할 수 있습니다.',
+          strengthEvidenceMessageIndices: [0],
+          nextStep: '의견에 이유를 하나 덧붙여 보세요.',
+          nextStepEvidenceMessageIndices: [0],
+          hints: ['addReason'],
+        }),
+      };
+      return feedback[input.learningLanguage];
+    }
     const responses: Record<LearningLanguage, string> = {
       ja: 'それは興味深いですね。特にどんなところが好きですか？',
       en: 'That sounds interesting. What do you enjoy most about it?',

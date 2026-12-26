@@ -37,7 +37,7 @@ async function setup() {
     idempotencySecret: 'test-key-for-fingerprint'.repeat(2),
     localMode: false,
     commercial: {
-      conversations: { load: async () => undefined, save: async () => undefined },
+      costGuardSwitches: { assertAllowed: async () => {} },
       userOperations: operations,
     },
   }));

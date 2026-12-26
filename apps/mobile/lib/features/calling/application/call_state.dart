@@ -18,6 +18,7 @@ class CallState {
     this.translation = true,
     this.preferencesSaving = false,
     this.feedbackUploadFailed = false,
+    this.feedbackInsufficient = false,
   });
 
   final CallStatus status;
@@ -33,6 +34,7 @@ class CallState {
   final bool translation;
   final bool preferencesSaving;
   final bool feedbackUploadFailed;
+  final bool feedbackInsufficient;
 
   CallState copyWith({
     CallStatus? status,
@@ -52,6 +54,7 @@ class CallState {
     bool? preferencesSaving,
     bool? feedbackUploadFailed,
     bool clearFeedbackUploadFailure = false,
+    bool? feedbackInsufficient,
   }) => CallState(
     status: status ?? this.status,
     latestText: clearText ? null : latestText ?? this.latestText,
@@ -68,5 +71,6 @@ class CallState {
     feedbackUploadFailed: clearFeedbackUploadFailure
         ? false
         : feedbackUploadFailed ?? this.feedbackUploadFailed,
+    feedbackInsufficient: feedbackInsufficient ?? this.feedbackInsufficient,
   );
 }

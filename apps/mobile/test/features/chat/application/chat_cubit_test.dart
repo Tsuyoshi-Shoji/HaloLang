@@ -2,13 +2,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:halolang/core/errors/result.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
 import 'package:halolang/core/models/profile.dart';
+import 'package:halolang/core/storage/external_ai_consent.dart';
 import 'package:halolang/features/chat/application/chat_cubit.dart';
 import 'package:halolang/features/chat/application/chat_state.dart';
+import 'package:halolang/features/chat/data/dio_ai_chat_client.dart';
+import 'package:halolang/features/chat/data/external_ai_consent_gated_chat_client.dart';
 import 'package:halolang/features/chat/data/in_memory_chat_session_repository.dart';
 import 'package:halolang/features/chat/domain/ai_chat_client.dart';
 import 'package:halolang/features/chat/domain/chat_conversation.dart';
 import 'package:halolang/features/chat/domain/chat_message.dart';
 import 'package:halolang/features/chat/domain/chat_scenario.dart';
+import 'package:halolang/features/feedback/domain/conversation_feedback.dart';
 import 'package:halolang/features/occupation_learning/domain/occupation_learning.dart';
 import 'package:halolang/features/setting/application/load_profile_use_case.dart';
 import 'package:halolang/features/setting/domain/profile_repository.dart';
@@ -28,7 +32,6 @@ class _ProfileRepository implements ProfileRepository {
     learningLanguage: language,
     conversationMode: mode,
     occupation: occupation,
-    birthDate: null,
   ));
 
   @override
@@ -73,6 +76,21 @@ class _OccupationLearning implements OccupationLearningRepository {
 
   @override
   Future<List<LearningRecord>> fetchRecords() async => const [];
+
+  @override
+  Future<void> recordScenarioTurn({
+    required LearningLanguage learningLanguage,
+    required OccupationSceneCatalog catalog,
+    required OccupationScene scene,
+    required String userText,
+  }) async {}
+
+  @override
+  Future<void> recordFeedbackHints({
+    required LearningLanguage learningLanguage,
+    required Occupation occupation,
+    required List<FeedbackHint> hints,
+  }) async {}
 
   @override
   Future<void> deleteRecord(LearningLanguage _, Occupation _) async {}
@@ -420,6 +438,119 @@ void main() {
       await sessions.close();
     });
   });
+
+  group('送信失敗の表示と履歴', () {
+    final failures = <String, AiChatClient>{
+      'API 未設定（UnavailableAiChatClient）': const UnavailableAiChatClient(),
+      '通信失敗': _FailingChatClient(
+        const ChatApiException(ChatFailureKind.network),
+      ),
+      'タイムアウト': _FailingChatClient(
+        const ChatApiException(ChatFailureKind.timeout),
+      ),
+      '短時間の利用制限': _FailingChatClient(
+        ChatApiException(
+          ChatFailureKind.rateLimited,
+          retryAt: DateTime.utc(2026, 12, 24, 12),
+        ),
+      ),
+      '月間枠超過': _FailingChatClient(
+        const ChatApiException(ChatFailureKind.quotaExceeded),
+      ),
+      '外部AI同意なし': ExternalAiConsentGatedChatClient(
+        _ScriptedChatClient(),
+        _ExternalAiSendGate(allowed: false),
+      ),
+    };
+    for (final entry in failures.entries) {
+      test('${entry.key}のとき、失敗を表示し送信メッセージを再送可能として端末履歴に残す', () async {
+        final sessions = InMemoryChatSessionRepository();
+        final cubit = ChatCubit(
+          entry.value,
+          LoadProfileUseCase(
+            _ProfileRepository(LearningLanguage.ko, ConversationMode.daily),
+          ),
+          sessions,
+          idGenerator: _sequentialIds(),
+        );
+        addTearDown(cubit.close);
+        addTearDown(sessions.close);
+        await cubit.loadProfile();
+
+        await cubit.sendMessage('안녕하세요');
+
+        final expected = switch (entry.value) {
+          UnavailableAiChatClient() => ChatFailureKind.notConfigured,
+          ExternalAiConsentGatedChatClient() =>
+            ChatFailureKind.externalAiConsentRequired,
+          _FailingChatClient(:final failure) => failure.kind,
+          _ => throw StateError('unexpected client'),
+        };
+        expect(cubit.state.failure?.kind, expected);
+        if (entry.value case _FailingChatClient(:final failure)) {
+          expect(cubit.state.failure?.retryAt, failure.retryAt);
+        }
+        expect(cubit.state.isGenerating, isFalse);
+        expect(cubit.state.messages.map((message) => message.status), [
+          ChatMessageStatus.failed,
+          ChatMessageStatus.failed,
+        ]);
+        final saved = sessions.findConversation(cubit.state.conversationId);
+        expect(saved?.messages.first.text, '안녕하세요');
+        expect(saved?.messages.first.status, ChatMessageStatus.failed);
+      });
+    }
+
+    test('外部AI同意なしで拒否した送信は、同意後の再送で初めて外部へ送る', () async {
+      final delegate = _ScriptedChatClient();
+      final gate = _ExternalAiSendGate(allowed: false);
+      final sessions = InMemoryChatSessionRepository();
+      final cubit = ChatCubit(
+        ExternalAiConsentGatedChatClient(delegate, gate),
+        LoadProfileUseCase(
+          _ProfileRepository(LearningLanguage.zh, ConversationMode.daily),
+        ),
+        sessions,
+        idGenerator: _sequentialIds(),
+      );
+      addTearDown(cubit.close);
+      addTearDown(sessions.close);
+      await cubit.loadProfile();
+
+      await cubit.sendMessage('你好');
+      expect(delegate.requests, isEmpty);
+      final failed = cubit.state.messages.first;
+
+      gate.allowed = true;
+      await cubit.retryMessage(failed.id);
+
+      expect(delegate.requests.single.messageText, '你好');
+      expect(cubit.state.failure, isNull);
+      expect(cubit.state.messages.last.status, ChatMessageStatus.sent);
+    });
+  });
+}
+
+class _FailingChatClient implements AiChatClient {
+  _FailingChatClient(this.failure);
+
+  final ChatApiException failure;
+
+  @override
+  Stream<ChatGenerationEvent> generateResponse(
+    ChatGenerationRequest request,
+  ) async* {
+    throw failure;
+  }
+}
+
+class _ExternalAiSendGate implements ExternalAiSendGate {
+  _ExternalAiSendGate({required this.allowed});
+
+  bool allowed;
+
+  @override
+  Future<bool> allowsExternalSend() async => allowed;
 }
 
 String Function() _sequentialIds() {

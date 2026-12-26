@@ -20,8 +20,6 @@ class EditProfileUseCase {
       case Success(value: final previous):
         if (previous == null ||
             !isValidDisplayName(profile.displayName) ||
-            (profile.birthDate != previous.birthDate &&
-                !isValidBirthDate(profile.birthDate)) ||
             (profile.learningLanguage != previous.learningLanguage &&
                 !canSelectPreferences(
                   confirmedPlan,
@@ -41,7 +39,6 @@ class EditProfileUseCase {
           learningLanguage: profile.learningLanguage,
           conversationMode: profile.conversationMode,
           occupation: profile.occupation,
-          birthDate: profile.birthDate,
         ), photo);
     }
   }

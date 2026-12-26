@@ -28,7 +28,7 @@ final class DeviceChannelHandler {
   private let channel: FlutterMethodChannel
 
   init(messenger: FlutterBinaryMessenger) {
-    channel = FlutterMethodChannel(name: "com.halolang/device", binaryMessenger: messenger)
+    channel = FlutterMethodChannel(name: "app.halolang.mobile/device", binaryMessenger: messenger)
     channel.setMethodCallHandler { [weak self] call, result in
       self?.handle(call, result: result)
     }
