@@ -26,8 +26,13 @@ void main() {
       updatedAt: updatedAt.millisecondsSinceEpoch,
       hasRequested: true,
     );
+    final cutoff = now.subtract(const Duration(days: 90));
     final rows = [
-      (row('expired', now.subtract(const Duration(days: 90))), <MessageRow>[]),
+      (
+        row('expired', cutoff.subtract(const Duration(milliseconds: 1))),
+        <MessageRow>[],
+      ),
+      (row('boundary', cutoff), <MessageRow>[]),
       (row('future', now.add(const Duration(seconds: 1))), <MessageRow>[]),
       (row('valid', now.subtract(const Duration(days: 89))), <MessageRow>[]),
     ];
@@ -37,9 +42,13 @@ void main() {
     ).thenThrow(StateError('delete failed'));
     final repository = DriftChatSessionRepository(database, clock: () => now);
     await repository.load();
-    expect(repository.getConversations().map((item) => item.id), ['valid']);
+    expect(repository.getConversations().map((item) => item.id), [
+      'valid',
+      'boundary',
+    ]);
     await expectLater(repository.deleteExpired(now), throwsStateError);
     await repository.load();
+    expect(repository.findConversation('boundary'), isNotNull);
     expect(repository.findConversation('expired'), isNull);
     expect(repository.findConversation('future'), isNull);
     now = now.subtract(const Duration(days: 100));
