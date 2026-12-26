@@ -91,5 +91,5 @@ dependencies {
     // 匿名端末 ID を同一端末内の再インストール後も維持する（クラウドバックアップはしない）。
     implementation("com.google.android.gms:play-services-auth-blockstore:16.4.0")
     // 端末トークン発行時のアプリ真正性確認（classic リクエスト）。
-    implementation("com.google.android.play:integrity:1.4.0")
+    implementation("com.google.android.play:integrity:1.7.0")
 }
