@@ -1,8 +1,10 @@
+import { classifyOperatorActivityTime } from '../domain/operator-activity-time.js';
 import { createHash } from 'node:crypto';
 import {
   CostGuardError, type GuardFeature, guardConflict, guardInteger, guardUnavailable, jstPeriod,
 } from '../domain/cost-guard.js';
 import type { GuardKey, GuardStore, GuardTransaction } from '../repositories/cost-guard-store.js';
+import { salesActivityKey } from './cost-guard-admin-activity.js';
 import { enqueueGuardNotice, type GuardNotice } from './cost-guard-notifications.js';
 
 export type GuardSwitchState = 'on' | 'off' | 'newDevicesOnly';
@@ -28,6 +30,7 @@ type SwitchItem = {
   revision?: string;
   causes?: GuardStopCause[];
 };
+type SalesActivity = { lastActivityAtMs: number; revision?: string };
 const key = (feature: GuardFeature): GuardKey => ({ pk: 'FEATURE_SWITCH', sk: feature });
 const eventKey = (feature: GuardFeature, id: string): GuardKey => ({
   pk: `GUARD_DETECTION#${feature}`,
@@ -37,6 +40,16 @@ const codes = new Set<GuardStopCode>([
   'manual', 'freeDailyCost', 'monthlyCost', 'dailyCost', 'aiFailure', 'safetyFailure',
   'callUnitCost', 'tokenIssuance', 'purchaseFailure', 'adminAbsence', 'securityIncident',
 ]);
+
+function validSalesActivity(activity: SalesActivity | undefined, now: number): number {
+  if (!activity || typeof activity.revision !== 'string' ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(activity.revision)) {
+    throw guardUnavailable();
+  }
+  guardInteger(activity.lastActivityAtMs);
+  if (activity.lastActivityAtMs > now) throw guardUnavailable();
+  return activity.lastActivityAtMs;
+}
 
 function decode(feature: GuardFeature, item?: SwitchItem): GuardSwitchSnapshot {
   if (!item) return { switch: feature, state: 'off', revision: null, causes: [] };
@@ -73,9 +86,22 @@ export class CostGuardSwitches {
     catch { throw guardUnavailable(); }
   }
 
+  async readSalesActivity(now: number): Promise<number> {
+    try {
+      guardInteger(now);
+      return validSalesActivity(await this.store.read<SalesActivity>(salesActivityKey), now);
+    } catch { throw guardUnavailable(); }
+  }
+
   async assertAllowed(feature: GuardFeature, firstTokenAtMs?: number): Promise<void> {
     const snapshot = await this.read(feature);
-    if (snapshot.state === 'on') return;
+    if (snapshot.state === 'on') {
+      if (feature === 'sales') {
+        // 信頼時刻・巻戻り不能な活動基準・販売受付との原子性が未実装のため販売を解放しない。
+        throw guardUnavailable();
+      }
+      return;
+    }
     if (snapshot.state === 'newDevicesOnly') {
       if (firstTokenAtMs === undefined) throw guardUnavailable();
       guardInteger(firstTokenAtMs);
@@ -101,6 +127,15 @@ export class CostGuardSwitches {
       resumeAtMs: code === 'freeDailyCost' ? jstPeriod(now).dayEndMs : null,
     };
     return this.store.transact(async (tx) => {
+      if (feature === 'sales' && code === 'adminAbsence') {
+        const evaluatedAtMs = guardInteger(this.clock());
+        const activityAtMs = validSalesActivity(await tx.get<SalesActivity>(salesActivityKey), evaluatedAtMs);
+        if (classifyOperatorActivityTime(evaluatedAtMs, activityAtMs) === 'withinPeriod') {
+          const current = decode(feature, await tx.get<SwitchItem>(key(feature)));
+          tx.validateReadSet();
+          return current;
+        }
+      }
       const event = eventKey(feature, detectionId);
       const previous = await tx.get<{ result: GuardSwitchSnapshot }>(event);
       if (previous) {

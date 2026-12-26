@@ -27,6 +27,7 @@ export function contactAdminVerifier(
     if (payload.token_use !== 'id' || !Array.isArray(payload['cognito:groups']) ||
         !payload['cognito:groups'].includes('contact-admin') ||
         payload['cognito:groups'].includes('sales-admin') ||
+        payload['cognito:groups'].includes('cost-guard-admin') ||
         typeof payload.sub !== 'string' || !isContactUuid(payload.sub)) return undefined;
     return payload.sub;
   };

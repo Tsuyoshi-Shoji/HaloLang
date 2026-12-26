@@ -8,6 +8,8 @@ import 'package:integration_test/integration_test.dart';
 
 import '../test/core/storage/legacy_settings_migration_test.dart'
     as legacy_settings_migration;
+import '../test/features/calling/data/pending_call_start_database_test.dart'
+    as pending_call_start;
 import '../test/features/chat/data/drift_chat_session_deletion_failure_test.dart'
     as drift_chat_session_deletion_failure;
 import '../test/features/chat/data/drift_chat_session_repository_test.dart'
@@ -20,6 +22,7 @@ import '../test/features/occupation_learning/data/local_occupation_learning_repo
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  group('通話開始保留', pending_call_start.main);
   group('旧設定移行', legacy_settings_migration.main);
   group('会話削除の失敗', drift_chat_session_deletion_failure.main);
   group('会話履歴', drift_chat_session_repository.main);

@@ -2,6 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:halolang/core/models/unique_id.dart';
 import 'package:halolang/features/setting/domain/privacy_request_gateway.dart';
 
+void _reportGatewayContractViolation(String operation, Object error) {
+  FlutterError.reportError(
+    FlutterErrorDetails(
+      exception: StateError(
+        'PrivacyRequestGateway.$operation threw ${error.runtimeType}.',
+      ),
+      library: 'privacy request screen',
+    ),
+  );
+}
+
 class PrivacyRequestText {
   const PrivacyRequestText({
     required this.title,
@@ -68,21 +79,26 @@ class _PrivacyRequestScreenState extends State<PrivacyRequestScreen> {
       _message = null;
       _issuedCode = null;
     });
+    PrivacyRequestResult<PrivacyRequestCode>? result;
     try {
-      final result = await widget.gateway.issue();
-      if (!mounted) return;
-      setState(() {
-        switch (result) {
-          case PrivacyRequestSuccess(value: final value):
-            _issuedCode = value.code;
-            _requestCode.text = value.code;
-          case PrivacyRequestError(failure: final failure):
-            _message = widget.text.failure(failure);
-        }
-      });
+      result = await widget.gateway.issue();
+    } catch (error) {
+      _reportGatewayContractViolation('issue', error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (!mounted) return;
+    setState(() {
+      switch (result) {
+        case PrivacyRequestSuccess(value: final value):
+          _issuedCode = value.code;
+          _requestCode.text = value.code;
+        case PrivacyRequestError(failure: final failure):
+          _message = widget.text.failure(failure);
+        case null:
+          _message = widget.text.failure(PrivacyRequestFailure.unavailable);
+      }
+    });
   }
 
   Future<void> _confirm() async {
@@ -100,28 +116,33 @@ class _PrivacyRequestScreenState extends State<PrivacyRequestScreen> {
       _busy = true;
       _message = null;
     });
+    PrivacyRequestResult<void>? result;
     try {
-      final result = await widget.gateway.confirm(
+      result = await widget.gateway.confirm(
         caseNumber: caseNumber,
         requestCode: code,
         idempotencyKey: key,
       );
-      if (!mounted) return;
-      setState(() {
-        switch (result) {
-          case PrivacyRequestSuccess():
-            _message = widget.text.confirmed;
-            _issuedCode = null;
-            _requestCode.clear();
-            _lastCode = null;
-            _key = null;
-          case PrivacyRequestError(failure: final failure):
-            _message = widget.text.failure(failure);
-        }
-      });
+    } catch (error) {
+      _reportGatewayContractViolation('confirm', error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (!mounted) return;
+    setState(() {
+      switch (result) {
+        case PrivacyRequestSuccess():
+          _message = widget.text.confirmed;
+          _issuedCode = null;
+          _requestCode.clear();
+          _lastCode = null;
+          _key = null;
+        case PrivacyRequestError(failure: final failure):
+          _message = widget.text.failure(failure);
+        case null:
+          _message = widget.text.failure(PrivacyRequestFailure.unavailable);
+      }
+    });
   }
 
   Future<void> _openForm() async {

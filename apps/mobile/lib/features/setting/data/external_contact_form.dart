@@ -13,7 +13,11 @@ Future<bool> openExternalContactForm(
       uri.hasFragment) {
     return false;
   }
-  return (launch ?? _launch)(uri);
+  try {
+    return await (launch ?? _launch)(uri);
+  } on Exception {
+    return false;
+  }
 }
 
 Future<bool> _launch(Uri uri) =>

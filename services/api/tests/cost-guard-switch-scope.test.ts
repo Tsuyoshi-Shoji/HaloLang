@@ -1,3 +1,6 @@
+import { salesActivityKey } from '../src/integrations/cost-guard-admin-activity.js';
+import { generateKeyPairSync } from 'node:crypto';
+import { GuardCallPermitIssuer, GuardCallPermitVerifier } from '../src/integrations/cost-guard-call-permit.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { GuardCallReservation, GuardFeature } from '../src/domain/cost-guard.js';
 import { CostGuardCalls } from '../src/integrations/cost-guard-calls.js';
@@ -17,6 +20,10 @@ async function fixture() {
   const switches = new CostGuardSwitches(store, () => now);
   for (const feature of aiFeatures) await switches.changeManual(feature, 'on', 'off', null, 'admin', 'recovery');
   let plan: 'free' | 'premium' = 'free';
+  await store.transact(async (tx) => {
+    await tx.get(salesActivityKey);
+    tx.put(salesActivityKey, { lastActivityAtMs: now });
+  });
   const chat = new CostGuardChat(store, switches, {
     read: async () => ({
       plan, verifiedAtMs: now, expiresAtMs: plan === 'free' ? null : now + 86_400_000,
@@ -25,8 +32,11 @@ async function fixture() {
   }, async () => ({
     microyen: 100, pricingRevision: 'price-1', budget: { dayMicroyen: 1_000_000, monthMicroyen: 1_000_000 },
   }), () => now);
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const permitIssuer = new GuardCallPermitIssuer('test-key', privateKey, () => now);
+  const permitVerifier = new GuardCallPermitVerifier([{ keyId: 'test-key', publicKey }], () => now);
   const calls = new CostGuardCalls(store, {
-    clock: () => now, switches, leaseMs: 30_000, stopMarginMs: 1000,
+    clock: () => now, switches, permitVerifier, leaseMs: 30_000, stopMarginMs: 1000,
     entitlement: { premium: async () => ({ entitled: true, expiresAtMs: now + 86_400_000, verifiedAtMs: now }) },
     pricing: async () => ({
       revision: 'price-1', microyenPerMinute: 60_000, setupMicroyen: 100,
@@ -41,11 +51,14 @@ async function fixture() {
       operationId: `chat-${sequence}`, settingsFingerprint: 'settings', occupation,
     });
   };
-  const reserveCall = (occupation = false) => calls.reserve({
-    device: { deviceId: `call-device-${occupation}`, platform: 'android' }, callId: `call-${sequence++}`,
-    operationId: `call-${sequence}`, ownerId: 'relay', settingsFingerprint: 'settings', occupation,
-    requestedMs: 60_000,
-  });
+  const reserveCall = (occupation = false) => {
+    const device = { deviceId: `call-device-${occupation}`, platform: 'android' as const };
+    const { callId, permit } = permitIssuer.issue(device);
+    return calls.reserve({
+      device, callId, permit, operationId: `call-${sequence++}`, ownerId: 'relay',
+      settingsFingerprint: 'settings', occupation, requestedMs: 60_000,
+    });
+  };
   const mutation = (record: GuardCallReservation) => ({
     device: record.device, reservationId: record.reservationId, operationId: `operation-${sequence++}`,
     expectedRevision: record.revision, fence: record.fence,

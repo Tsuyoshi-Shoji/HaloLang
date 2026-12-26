@@ -29,4 +29,18 @@ void main() {
       expect(opened, isNull);
     }
   });
+
+  test('外部フォーム起動で例外が起きたとき、失敗として返す', () async {
+    Future<bool> failToLaunch(Uri uri) async {
+      throw Exception('launch failed');
+    }
+
+    expect(
+      await openExternalContactForm(
+        'https://example.com/contact',
+        launch: failToLaunch,
+      ),
+      isFalse,
+    );
+  });
 }

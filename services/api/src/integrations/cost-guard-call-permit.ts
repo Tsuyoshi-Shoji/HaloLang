@@ -88,7 +88,7 @@ export class GuardCallPermitVerifier {
     this.keys = trusted;
   }
 
-  verify(input: { device: GuardDevice; callId: string; permit: string }): void {
+  verify(input: { device: GuardDevice; callId: string; permit: string }): number {
     try {
       validDevice(input.device);
       if (typeof input.callId !== 'string' || !callIdPattern.test(input.callId) ||
@@ -122,6 +122,7 @@ export class GuardCallPermitVerifier {
           encodedPayload !== encode({
             deviceId: payload.deviceId, platform: payload.platform, callId: payload.callId, issuedAtMs, expiresAtMs,
           })) throw guardUnavailable();
+      return expiresAtMs;
     } catch {
       throw guardUnavailable();
     }

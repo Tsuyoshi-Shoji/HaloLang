@@ -20,6 +20,7 @@ import 'package:halolang/core/storage/secure_settings_store.dart';
 import 'package:halolang/features/call_list/application/call_list_cubit.dart';
 import 'package:halolang/features/calling/application/call_cubit.dart';
 import 'package:halolang/features/calling/application/call_history_deletion_coordinator.dart';
+import 'package:halolang/features/calling/data/drift_call_history_repository.dart';
 import 'package:halolang/features/calling/data/flutter_sound_realtime_call_audio.dart';
 import 'package:halolang/features/calling/data/secure_call_history_deletion_hold_store.dart';
 import 'package:halolang/features/calling/data/local_call_consent_repository.dart';
@@ -398,6 +399,11 @@ GetIt createDependencies({
         onDeviceCallsEnabled || qwenValidationClient != null
             ? FlutterSoundRealtimeCallAudio(recordSampleRate: 16000)
             : dependencies<RealtimeCallAudio>(),
+        historyRepository:
+            conversationDatabase != null &&
+                (onDeviceClient != null || qwenValidationClient != null)
+            ? DriftCallHistoryRepository(conversationDatabase)
+            : null,
         historyDeletionCoordinator:
             dependencies<CallHistoryDeletionCoordinator>(),
         usesOnDeviceSpeech: onDeviceCallsEnabled,

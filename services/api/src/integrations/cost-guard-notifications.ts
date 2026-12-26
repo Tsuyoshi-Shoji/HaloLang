@@ -8,7 +8,7 @@ import { costGuardKey } from './cost-guard-ledger.js';
 export type GuardNoticeCode =
   | 'freeDailyCost' | 'monthlyCost' | 'dailyCost' | 'aiFailure' | 'safetyFailure'
   | 'callUnitCost' | 'tokenIssuance' | 'purchaseFailure' | 'adminAbsence' | 'securityIncident'
-  | 'monitorLost' | 'dailyReport' | 'callSettlementPending';
+  | 'adminActivityUnavailable' | 'monitorLost' | 'dailyReport' | 'callSettlementPending';
 export type GuardNotice = {
   readonly code: GuardNoticeCode;
   readonly severity: 'warning' | 'critical' | 'daily';
@@ -37,7 +37,7 @@ type Outbox = {
 const noticeKey = (id: string) => costGuardKey(`NOTICE#${createHash('sha256').update(id).digest('hex')}`);
 const noticeCodes = new Set<GuardNoticeCode>([
   'freeDailyCost', 'monthlyCost', 'dailyCost', 'aiFailure', 'safetyFailure', 'callUnitCost',
-  'tokenIssuance', 'purchaseFailure', 'adminAbsence', 'securityIncident', 'monitorLost', 'dailyReport',
+  'tokenIssuance', 'purchaseFailure', 'adminAbsence', 'securityIncident', 'adminActivityUnavailable', 'monitorLost', 'dailyReport',
   'callSettlementPending',
 ]);
 const valueKeys = new Set([

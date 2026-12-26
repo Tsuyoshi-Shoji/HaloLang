@@ -1,3 +1,4 @@
+import { classifyOperatorActivityTime } from '../domain/operator-activity-time.js';
 import { guardInteger, guardUnavailable, type GuardFeature } from '../domain/cost-guard.js';
 import { CostGuardNotifications } from './cost-guard-notifications.js';
 import { CostGuardSwitches, type GuardStopCode } from './cost-guard-switches.js';
@@ -72,7 +73,7 @@ export function guardStopDecisions(sample: GuardMonitorSample, now: number): rea
   }
   if (sample.tokenIssuesOneHour > 500) add('chatFree', 'tokenIssuance', 'warning', 'newDevicesOnly');
   if (sample.purchaseFailuresOneHour > 5) add('sales', 'purchaseFailure');
-  if (now - sample.lastAdminOrMonitoringAtMs >= 14 * 86_400_000) add('sales', 'adminAbsence');
+  if (classifyOperatorActivityTime(now, sample.lastAdminOrMonitoringAtMs) === 'elapsed') add('sales', 'adminAbsence');
   return decisions;
 }
 
@@ -86,11 +87,23 @@ export class CostGuardMonitor {
   async evaluate(sample: GuardMonitorSample): Promise<readonly GuardStopDecision[]> {
     if (!sample.sampleId || sample.sampleId.length > 100) throw guardUnavailable();
     const now = guardInteger(this.clock());
-    const decisions = guardStopDecisions(sample, now);
     let failed = false;
+    const activity = classifyOperatorActivityTime(now, sample.lastAdminOrMonitoringAtMs);
+    const activityInvalid = activity === 'invalid' || activity === 'missing';
     const attempt = async (action: () => Promise<unknown>) => {
       try { await action(); } catch { failed = true; }
     };
+    const reportActivityFailure = async () => {
+      failed = true;
+      await attempt(() => this.notifications.enqueue(`admin-activity:${sample.sampleId}`, {
+        code: 'adminActivityUnavailable', severity: 'critical', feature: 'sales', occurredAtMs: now, values: {},
+      }));
+    };
+    if (activityInvalid) await reportActivityFailure();
+    let recordedActivity = now;
+    try { recordedActivity = await this.switches.readSalesActivity(now); }
+    catch { await reportActivityFailure(); }
+    const decisions = guardStopDecisions({ ...sample, lastAdminOrMonitoringAtMs: recordedActivity }, now);
     if (now - sample.lastEvaluationAtMs >= 300_000) {
       // 集計処理の監視喪失だけでは停止しない。
       await attempt(() => this.notifications.enqueue(`monitor:${sample.sampleId}`, {
@@ -106,13 +119,16 @@ export class CostGuardMonitor {
     }
     const applied: GuardStopDecision[] = [];
     for (const decision of decisions) {
-      await attempt(async () => {
+      try {
         const result = await this.switches.stop(
           decision.feature, `${sample.sampleId}:${decision.code}:${decision.scope}`,
           decision.code, decision.scope, { severity: decision.severity, values: {} },
         );
         if (decision.feature !== 'sales' || result.state === 'off') applied.push(decision);
-      });
+      } catch {
+        if (decision.code === 'adminAbsence') await reportActivityFailure();
+        else failed = true;
+      }
     }
     if (failed) throw guardUnavailable();
     return applied;

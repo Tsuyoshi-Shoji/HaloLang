@@ -90,6 +90,61 @@ void main() {
     await cubit.close();
   });
 
+  for (final onDevice in [true, false]) {
+    test('履歴保存先がない検証通話はマイクや接続を開始しない（端末内音声: $onDevice）', () async {
+      final client = _FakeRealtimeCallClient();
+      final audio = _FakeRealtimeCallAudio();
+      final cubit = CallCubit(
+        client,
+        LoadProfileUseCase(_FakeProfileRepository()),
+        audio,
+        usesOnDeviceSpeech: onDevice,
+        usesQwenValidation: !onDevice,
+        consentRepository: _FakeCallConsentRepository()..accepted = true,
+      );
+      await cubit.startCall();
+      expect(cubit.state.status, CallStatus.failure);
+      expect(cubit.state.failure, RealtimeCallFailureKind.unavailable);
+      expect(audio.permissionRequestCount, 0);
+      expect(audio.openCount, 0);
+      expect(client.connectCount, 0);
+      await cubit.close();
+    });
+
+    test('履歴保存先があれば検証通話の両者の発話を保存する（端末内音声: $onDevice）', () async {
+      final client = _FakeRealtimeCallClient();
+      final history = _RecordingCallHistory();
+      final cubit = CallCubit(
+        client,
+        LoadProfileUseCase(_FakeProfileRepository()),
+        _FakeRealtimeCallAudio(),
+        usesOnDeviceSpeech: onDevice,
+        usesQwenValidation: !onDevice,
+        historyRepository: history,
+        consentRepository: _FakeCallConsentRepository()..accepted = true,
+      );
+      await cubit.startCall();
+      await Future<void>.delayed(Duration.zero);
+      client.emit(
+        const RealtimeCallTranscript(role: RealtimeCallRole.user, text: '入力'),
+      );
+      client.emit(
+        const RealtimeCallTranscript(
+          role: RealtimeCallRole.assistant,
+          text: '応答',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(client.connectCount, 1);
+      expect(history.saved.last.messages.map((message) => message.role), [
+        RealtimeCallRole.user,
+        RealtimeCallRole.assistant,
+      ]);
+      expect(cubit.state.latestText, '応答');
+      await cubit.close();
+    });
+  }
+
   test('履歴の保存失敗では通話を停止し障害を示す', () async {
     final audio = _FakeRealtimeCallAudio();
     final client = _ExplicitMockCallClient(audio);
@@ -285,6 +340,7 @@ void main() {
       _FakeRealtimeCallClient(),
       LoadProfileUseCase(_FakeProfileRepository()),
       _FakeRealtimeCallAudio(),
+      historyRepository: _RecordingCallHistory(),
       usesOnDeviceSpeech: true,
       consentRepository: _FakeCallConsentRepository(),
     );
@@ -317,6 +373,7 @@ void main() {
       client,
       LoadProfileUseCase(_FakeProfileRepository()),
       _FakeRealtimeCallAudio(),
+      historyRepository: _RecordingCallHistory(),
       usesQwenValidation: true,
       consentRepository: _FakeCallConsentRepository(),
     );
@@ -346,6 +403,7 @@ void main() {
       client,
       LoadProfileUseCase(_FakeProfileRepository()),
       _FakeRealtimeCallAudio(),
+      historyRepository: _RecordingCallHistory(),
       usesOnDeviceSpeech: true,
       consentRepository: consent,
     );
@@ -377,6 +435,7 @@ void main() {
       client,
       LoadProfileUseCase(_FakeProfileRepository()),
       _FakeRealtimeCallAudio(),
+      historyRepository: _RecordingCallHistory(),
       usesOnDeviceSpeech: true,
       consentRepository: consent,
     );
@@ -406,6 +465,7 @@ void main() {
       client,
       LoadProfileUseCase(_FakeProfileRepository()),
       _FakeRealtimeCallAudio(),
+      historyRepository: _RecordingCallHistory(),
       usesOnDeviceSpeech: true,
     );
     await cubit.startCall();
@@ -421,6 +481,7 @@ void main() {
       client,
       LoadProfileUseCase(_FakeProfileRepository()),
       _FakeRealtimeCallAudio(),
+      historyRepository: _RecordingCallHistory(),
       usesOnDeviceSpeech: true,
       consentRepository: consent,
     );
@@ -708,6 +769,7 @@ void main() {
       _FakeRealtimeCallClient(),
       LoadProfileUseCase(_FakeProfileRepository()),
       _FakeRealtimeCallAudio(permission: permission.future),
+      historyRepository: _RecordingCallHistory(),
       usesOnDeviceSpeech: true,
       consentRepository: _FakeCallConsentRepository()..accepted = true,
     );
@@ -741,6 +803,7 @@ void main() {
       client,
       LoadProfileUseCase(_FakeProfileRepository()),
       _FakeRealtimeCallAudio(permission: permission.future),
+      historyRepository: _RecordingCallHistory(),
       usesOnDeviceSpeech: true,
       consentRepository: _FakeCallConsentRepository()..accepted = true,
     );
@@ -775,6 +838,7 @@ void main() {
       client,
       LoadProfileUseCase(_FakeProfileRepository()),
       audio,
+      historyRepository: _RecordingCallHistory(),
       usesOnDeviceSpeech: true,
       consentRepository: _FakeCallConsentRepository()..accepted = true,
     );
@@ -979,6 +1043,7 @@ void main() {
         client,
         LoadProfileUseCase(_FakeProfileRepository()),
         audio,
+        historyRepository: _RecordingCallHistory(),
         usesOnDeviceSpeech: true,
         consentRepository: _FakeCallConsentRepository()..accepted = true,
       );
@@ -1047,6 +1112,7 @@ void main() {
         OnDeviceCallClient(api, input, _SpeechTestOutput()),
         LoadProfileUseCase(_FakeProfileRepository()),
         audio,
+        historyRepository: _RecordingCallHistory(),
         usesOnDeviceSpeech: true,
         consentRepository: _FakeCallConsentRepository()..accepted = true,
       );
@@ -1159,6 +1225,7 @@ void main() {
         OnDeviceCallClient(api, input, _SpeechTestOutput()),
         LoadProfileUseCase(_FakeProfileRepository()),
         audio,
+        historyRepository: _RecordingCallHistory(),
         usesOnDeviceSpeech: true,
         consentRepository: _FakeCallConsentRepository()..accepted = true,
       );
@@ -1220,6 +1287,7 @@ void main() {
         client,
         LoadProfileUseCase(_FakeProfileRepository()),
         audio,
+        historyRepository: _RecordingCallHistory(),
         usesOnDeviceSpeech: true,
         consentRepository: _FakeCallConsentRepository()..accepted = true,
       );
@@ -1247,6 +1315,7 @@ void main() {
         client,
         LoadProfileUseCase(_FakeProfileRepository()),
         audio,
+        historyRepository: _RecordingCallHistory(),
         usesOnDeviceSpeech: true,
         consentRepository: _FakeCallConsentRepository()..accepted = true,
       );
@@ -1808,8 +1877,11 @@ class _FakeRealtimeCallAudio implements RealtimeCallAudio {
     if (blockPlayback) await playbackComplete.future;
   }
 
+  int permissionRequestCount = 0;
+
   @override
   Future<MicrophonePermission> requestMicrophonePermission() async {
+    permissionRequestCount++;
     if (permanentlyDenied) return MicrophonePermission.permanentlyDenied;
     final pending = permission;
     final granted = pending == null ? permissionGranted : await pending;

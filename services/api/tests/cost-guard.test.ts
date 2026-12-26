@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,10 +6,12 @@ import {
   CALL_MAX_MS, CALL_MONTHLY_MS, type GuardCallMutation, type GuardCallReservation, jstPeriod,
 } from '../src/domain/cost-guard.js';
 import { CostGuardCalls } from '../src/integrations/cost-guard-calls.js';
+import { GuardCallPermitIssuer, GuardCallPermitVerifier } from '../src/integrations/cost-guard-call-permit.js';
 import {
   changeCounter, costGuardKey, type GuardCostLedger, type GuardCounter, monthlyGuardBudget,
 } from '../src/integrations/cost-guard-ledger.js';
 import { CostGuardSwitches } from '../src/integrations/cost-guard-switches.js';
+import { callRetentionGateKey } from '../src/integrations/cost-guard-call-retention.js';
 import { CostGuardNotifications } from '../src/integrations/cost-guard-notifications.js';
 import { DynamoCostGuardStore, MemoryCostGuardStore } from '../src/repositories/cost-guard-store.js';
 
@@ -17,6 +19,9 @@ async function fixture(initial = Date.UTC(2026, 11, 15, 12)) {
   let now = initial;
   const store = new MemoryCostGuardStore();
   const switches = new CostGuardSwitches(store, () => now);
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const permitIssuer = new GuardCallPermitIssuer('test-key', privateKey, () => now);
+  const permitVerifier = new GuardCallPermitVerifier([{ keyId: 'test-key', publicKey }], () => now);
   for (const feature of ['call', 'occupation', 'chatFree', 'chatPaid'] as const) {
     await switches.changeManual(feature, 'on', 'off', null, 'admin', 'recovery');
   }
@@ -28,14 +33,19 @@ async function fixture(initial = Date.UTC(2026, 11, 15, 12)) {
     budget: { dayMicroyen: 1_000_000_000_000, monthMicroyen: 1_000_000_000_000 },
   }));
   const calls = new CostGuardCalls(store, {
-    clock: () => now, entitlement: { premium }, pricing, switches,
+    clock: () => now, entitlement: { premium }, pricing, switches, permitVerifier,
     leaseMs: 30_000, stopMarginMs: 1000,
   });
   let sequence = 0;
-  const reserve = (deviceId = 'device', requestedMs = 60_000) => calls.reserve({
-    device: { deviceId, platform: 'ios' }, callId: `call-${sequence++}`, operationId: `reserve-${sequence}`,
-    ownerId: 'relay', settingsFingerprint: 'settings', occupation: false, requestedMs,
-  });
+  const reserveInput = (deviceId = 'device', requestedMs = 60_000) => {
+    const device = { deviceId, platform: 'ios' as const };
+    const issued = permitIssuer.issue(device);
+    return {
+      device, callId: issued.callId, permit: issued.permit, operationId: `reserve-${sequence++}`,
+      ownerId: 'relay', settingsFingerprint: 'settings', occupation: false, requestedMs,
+    };
+  };
+  const reserve = (deviceId = 'device', requestedMs = 60_000) => calls.reserve(reserveInput(deviceId, requestedMs));
   const mutation = (record: GuardCallReservation): GuardCallMutation => ({
     device: record.device, reservationId: record.reservationId, operationId: `operation-${sequence++}`,
     expectedRevision: record.revision, fence: record.fence,
@@ -45,7 +55,7 @@ async function fixture(initial = Date.UTC(2026, 11, 15, 12)) {
     return calls.confirmStarted({ ...mutation(connecting), connectedAtMs: now });
   };
   return {
-    store, switches, calls, premium, pricing, reserve, mutation, start,
+    store, switches, calls, premium, pricing, reserve, reserveInput, mutation, start,
     get now() { return now; },
     set now(value: number) { now = value; },
   };
@@ -77,6 +87,14 @@ describe('機能スイッチの停止・競合・監査', () => {
     expect((await f.switches.stop('sales', 'failure-2', 'purchaseFailure')).revision).toBe(stopped.revision);
     await expect(f.switches.changeManual('sales', 'on', 'on', null, 'admin', 'recovery'))
       .rejects.toMatchObject({ code: 'STATE_CHANGED' });
+  });
+
+  it('sales が on でも信頼時刻・活動基準・受付の原子性が未保証なら販売を拒否する', async () => {
+    const f = await fixture();
+    await f.switches.changeManual('sales', 'on', 'off', null, 'admin', 'release');
+    await expect(f.switches.assertAllowed('sales')).rejects.toMatchObject({
+      code: 'TEMPORARILY_UNAVAILABLE', statusCode: 503,
+    });
   });
 
   it('日付が変わっても日次停止を解除せず、責任者の手動復旧が必要', async () => {
@@ -123,6 +141,239 @@ describe('機能スイッチの停止・競合・監査', () => {
 });
 
 describe('通話の予約・精算・期限回収', () => {
+  it('署名付き開始許可を予約より先に検証し、期限切れ再送や不正許可で枠を消費しない', async () => {
+    const f = await fixture();
+    const input = f.reserveInput();
+    const reserved = await f.calls.reserve(input);
+    await expect(f.calls.reserve(input)).resolves.toEqual(reserved);
+    f.now += 300_000;
+    await expect(f.calls.reserve(input)).rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    await expect(f.calls.reserve({ ...f.reserveInput(), permit: 'invalid' }))
+      .rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    expect(await f.store.read(costGuardKey('CALL_CAPACITY'))).toMatchObject({ count: 1 });
+    expect(await f.store.read<GuardCostLedger>(costGuardKey(`COST#MONTH#${reserved.month}`)))
+      .toMatchObject({ pools: { call: { held: reserved.reservedMicroyen, used: 0 } } });
+  });
+
+  it('同一操作の再送では予約を復元しても接続権を再取得しない', async () => {
+    const f = await fixture();
+    const input = f.reserveInput();
+    const result = await f.calls.acquire(input);
+    expect(result.acquired).toBe(true);
+    expect(await f.calls.acquire(input)).toEqual({ ...result, acquired: false });
+  });
+
+  it('開始許可なしでは予約も原価確保も行わない', async () => {
+    const f = await fixture();
+    const input = f.reserveInput();
+    await expect(f.calls.reserve({ ...input, permit: undefined as unknown as string }))
+      .rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    expect(await f.store.read(costGuardKey('CALL_CAPACITY'))).toBeUndefined();
+    expect(await f.store.read(costGuardKey(`COST#MONTH#${jstPeriod(f.now).month}`))).toBeUndefined();
+  });
+
+  it('83日停止・削除ゲート中は新規予約・接続準備・接続直前判定を拒否する', async () => {
+    const reserveFixture = await fixture();
+    await reserveFixture.store.transact(async (tx) => {
+      await tx.get(callRetentionGateKey);
+      tx.put(callRetentionGateKey, { blocked: true, deletionPending: 0, stopUnconfirmed: 1 });
+    });
+    await expect(reserveFixture.reserve()).rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    expect(await reserveFixture.store.read(costGuardKey('CALL_CAPACITY'))).toBeUndefined();
+    expect(reserveFixture.premium).not.toHaveBeenCalled();
+    expect(reserveFixture.pricing).not.toHaveBeenCalled();
+
+    const connectingFixture = await fixture();
+    const reserved = await connectingFixture.reserve();
+    await connectingFixture.store.transact(async (tx) => {
+      await tx.get(callRetentionGateKey);
+      tx.put(callRetentionGateKey, { blocked: true, deletionPending: 1, stopUnconfirmed: 1 });
+    });
+    await expect(connectingFixture.calls.markConnecting(connectingFixture.mutation(reserved)))
+      .rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    expect(await connectingFixture.calls.getReservation(reserved.device, reserved.reservationId))
+      .toMatchObject({ phase: 'reserved', slotsReleased: false });
+
+    const beforeStartFixture = await fixture();
+    const beforeStartReservation = await beforeStartFixture.reserve();
+    const connecting = await beforeStartFixture.calls.markConnecting(
+      beforeStartFixture.mutation(beforeStartReservation),
+    );
+    await beforeStartFixture.store.transact(async (tx) => {
+      await tx.get(callRetentionGateKey);
+      tx.put(callRetentionGateKey, { blocked: true, deletionPending: 1, stopUnconfirmed: 1 });
+    });
+    await expect(beforeStartFixture.calls.assertConnectionStartAllowed({
+      device: connecting.device, reservationId: connecting.reservationId,
+      expectedRevision: connecting.revision, fence: connecting.fence,
+    })).rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+  });
+
+  it('予約確定中に許可が失効した場合は成功応答せず、枠を安全側に保留する', async () => {
+    const f = await fixture();
+    const input = f.reserveInput();
+    const expiresAtMs = f.now + 300_000;
+    const transact = f.store.transact.bind(f.store);
+    vi.spyOn(f.store, 'transact').mockImplementationOnce(async (action) => {
+      const result = await transact(action);
+      f.now = expiresAtMs;
+      return result;
+    });
+    await expect(f.calls.reserve(input)).rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    expect(await f.store.read(costGuardKey('CALL_CAPACITY'))).toMatchObject({ count: 1 });
+    expect(await f.store.read<GuardCostLedger>(costGuardKey(`COST#MONTH#${jstPeriod(f.now).month}`)))
+      .toMatchObject({ pools: { call: { held: expect.any(Number), used: 0 } } });
+  });
+
+  it('5分許可は予約後の開始・接続確定にも適用し、期限境界で枠を保持する', async () => {
+    const f = await fixture();
+    const permitInput = f.reserveInput();
+    const expiresAtMs = f.now + 300_000;
+    f.now = expiresAtMs - 1000;
+    const reserved = await f.calls.reserve(permitInput);
+    f.now = expiresAtMs;
+    await expect(f.calls.markConnecting(f.mutation(reserved)))
+    .rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    expect(await f.calls.getReservation(reserved.device, reserved.reservationId))
+    .toMatchObject({ phase: 'reserved', slotsReleased: false });
+    expect(await f.store.read(costGuardKey('CALL_CAPACITY'))).toMatchObject({ count: 1 });
+
+    const g = await fixture();
+    const nextPermitInput = g.reserveInput();
+    const nextExpiresAtMs = g.now + 300_000;
+    g.now = nextExpiresAtMs - 1000;
+    const nextReserved = await g.calls.reserve(nextPermitInput);
+    const connecting = await g.calls.markConnecting(g.mutation(nextReserved));
+    await expect(g.calls.assertConnectionStartAllowed({
+      device: connecting.device, reservationId: connecting.reservationId,
+      expectedRevision: connecting.revision, fence: connecting.fence,
+    })).resolves.toBeUndefined();
+    g.now = nextExpiresAtMs;
+    await expect(g.calls.assertConnectionStartAllowed({
+      device: connecting.device, reservationId: connecting.reservationId,
+      expectedRevision: connecting.revision, fence: connecting.fence,
+    })).rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    await expect(g.calls.confirmStarted({
+      ...g.mutation(connecting), connectedAtMs: nextExpiresAtMs,
+    })).rejects.toMatchObject({ code: 'STATE_CHANGED' });
+    expect(await g.calls.getReservation(connecting.device, connecting.reservationId))
+      .toMatchObject({ phase: 'connecting', slotsReleased: false });
+  });
+
+  it('接続遷移の応答喪失後は期限後の同一再送を拒否し、停止証明が揃うまで枠を保留する', async () => {
+    const f = await fixture();
+    const permitInput = f.reserveInput();
+    const expiresAtMs = f.now + 300_000;
+    f.now = expiresAtMs - 1000;
+    const reserved = await f.calls.reserve(permitInput);
+    const markInput = f.mutation(reserved);
+    const transact = f.store.transact.bind(f.store);
+    vi.spyOn(f.store, 'transact').mockImplementationOnce(async (action) => {
+      await transact(action);
+      throw new Error('simulated response loss');
+    });
+    await expect(f.calls.markConnecting(markInput))
+      .rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    expect(await f.calls.getReservation(reserved.device, reserved.reservationId))
+      .toMatchObject({ phase: 'connecting', slotsReleased: false });
+
+    f.now = expiresAtMs;
+    await expect(f.calls.markConnecting(markInput))
+      .rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    const uncertain = await f.calls.getReservation(reserved.device, reserved.reservationId);
+    expect(await f.store.read(costGuardKey('CALL_CAPACITY'))).toMatchObject({ count: 1 });
+    expect(await f.store.read<GuardCostLedger>(costGuardKey(`COST#MONTH#${uncertain.month}`)))
+      .toMatchObject({ pools: { call: { held: expect.any(Number), used: 0 } } });
+
+    const stopping = await f.calls.requestStop(f.mutation(uncertain));
+    const settled = await f.calls.settle({
+      ...f.mutation(stopping),
+      proof: { kind: 'neverConnected', checkedAtMs: f.now },
+      actualMicroyen: 0,
+    });
+    expect(settled).toMatchObject({ phase: 'settled', slotsReleased: true, billedMs: 0 });
+    expect(await f.store.read(costGuardKey('CALL_CAPACITY'))).toMatchObject({ count: 0 });
+    expect(await f.store.read<GuardCostLedger>(costGuardKey(`COST#MONTH#${uncertain.month}`)))
+      .toMatchObject({ pools: { call: { held: 0, used: 0 } } });
+  });
+
+  it('接続遷移の確定応答が期限後に戻った場合は成功を返さず予約を保留する', async () => {
+    const f = await fixture();
+    const permitInput = f.reserveInput();
+    const expiresAtMs = f.now + 300_000;
+    f.now = expiresAtMs - 1000;
+    const reserved = await f.calls.reserve(permitInput);
+    const markInput = f.mutation(reserved);
+    const transact = f.store.transact.bind(f.store);
+    vi.spyOn(f.store, 'transact').mockImplementationOnce(async (action) => {
+      const result = await transact(action);
+      f.now = expiresAtMs;
+      return result;
+    });
+    await expect(f.calls.markConnecting(markInput))
+      .rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    expect(await f.calls.getReservation(reserved.device, reserved.reservationId))
+      .toMatchObject({ phase: 'connecting', slotsReleased: false });
+    expect(await f.store.read(costGuardKey('CALL_CAPACITY'))).toMatchObject({ count: 1 });
+  });
+
+  it('期限後のconfirmStartedは期限前の接続時刻だけを確定し、新規開始は許可しない', async () => {
+    const f = await fixture();
+    const permitInput = f.reserveInput();
+    const expiresAtMs = f.now + 300_000;
+    f.now = expiresAtMs - 1000;
+    const reserved = await f.calls.reserve(permitInput);
+    const connecting = await f.calls.markConnecting(f.mutation(reserved));
+
+    f.now = expiresAtMs + 1;
+    const started = await f.calls.confirmStarted({
+      ...f.mutation(connecting), connectedAtMs: expiresAtMs - 1,
+    });
+    expect(started).toMatchObject({ phase: 'active', startedAtMs: expiresAtMs - 1 });
+  });
+
+  it('confirmStarted応答喪失後は失効した許可の再送を拒否し、停止証明による回復まで枠を保持する', async () => {
+    const f = await fixture();
+    const permitInput = f.reserveInput();
+    const expiresAtMs = f.now + 300_000;
+    f.now = expiresAtMs - 1000;
+    const reserved = await f.calls.reserve(permitInput);
+    const connecting = await f.calls.markConnecting(f.mutation(reserved));
+    const connectedAtMs = expiresAtMs - 1;
+    f.now = connectedAtMs;
+    const confirmInput = { ...f.mutation(connecting), connectedAtMs };
+    const transact = f.store.transact.bind(f.store);
+    vi.spyOn(f.store, 'transact').mockImplementationOnce(async (action) => {
+      await transact(action);
+      f.now = expiresAtMs + 1;
+      throw new Error('simulated response loss');
+    });
+    await expect(f.calls.confirmStarted(confirmInput))
+      .rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    expect(await f.calls.getReservation(connecting.device, connecting.reservationId))
+      .toMatchObject({ phase: 'active', startedAtMs: connectedAtMs, slotsReleased: false });
+
+    await expect(f.calls.confirmStarted(confirmInput))
+      .rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    const uncertain = await f.calls.getReservation(connecting.device, connecting.reservationId);
+    expect(await f.store.read(costGuardKey('CALL_CAPACITY'))).toMatchObject({ count: 1 });
+    expect(await f.store.read<GuardCostLedger>(costGuardKey(`COST#MONTH#${uncertain.month}`)))
+      .toMatchObject({ pools: { call: { held: expect.any(Number), used: 0 } } });
+
+    const stopping = await f.calls.requestStop(f.mutation(uncertain));
+    const settled = await f.calls.settle({
+      ...f.mutation(stopping),
+      proof: {
+        kind: 'disconnected', connectedAtMs, disconnectedAtMs: f.now, measuredElapsedMs: 2,
+      },
+      actualMicroyen: 0,
+    });
+    expect(settled).toMatchObject({ phase: 'settled', slotsReleased: true, billedMs: 2 });
+    expect(await f.store.read(costGuardKey('CALL_CAPACITY'))).toMatchObject({ count: 0 });
+    expect(await f.store.read<GuardCostLedger>(costGuardKey(`COST#MONTH#${uncertain.month}`)))
+      .toMatchObject({ pools: { call: { held: 0, used: 0 } } });
+  });
+
   it('30分を超える要求でも1回の予約は30分までに制限する', async () => {
     const f = await fixture();
     const record = await f.reserve('device', CALL_MAX_MS + 60_000);
@@ -566,11 +817,7 @@ describe('通話の予約・精算・期限回収', () => {
       await original(action);
       throw new Error('response lost');
     });
-    const input = {
-      device: { deviceId: 'device', platform: 'ios' as const }, callId: 'lost',
-      operationId: 'lost', ownerId: 'relay', settingsFingerprint: 'settings',
-      occupation: false, requestedMs: 60_000,
-    };
+    const input = f.reserveInput();
     await expect(f.calls.reserve(input)).rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
     expect(await f.calls.reserve(input)).toMatchObject({ phase: 'reserved' });
     expect(await f.store.read(costGuardKey('CALL_CAPACITY'))).toMatchObject({ count: 1 });

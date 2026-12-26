@@ -1,3 +1,4 @@
+import { salesActivityKey } from '../src/integrations/cost-guard-admin-activity.js';
 import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,6 +9,13 @@ import { DynamoCostGuardStore, MemoryCostGuardStore } from '../src/repositories/
 
 const day = 86_400_000;
 const initialTime = Date.UTC(2026, 11, 15, 12);
+
+async function recordActivity(store: MemoryCostGuardStore, lastActivityAtMs: number) {
+  await store.transact(async (tx) => {
+    await tx.get(salesActivityKey);
+    tx.put(salesActivityKey, { lastActivityAtMs });
+  });
+}
 
 function sample(now: number, lastActivity: number): GuardMonitorSample {
   return {
@@ -37,6 +45,7 @@ describe('販売停止の無応答判定', () => {
   it('停止の再送は冪等で、活動時刻が更新されても自動復旧しない', async () => {
     let now = initialTime;
     const store = new MemoryCostGuardStore();
+    await recordActivity(store, initialTime - 14 * day);
     const switches = new CostGuardSwitches(store, () => now);
     await switches.changeManual('sales', 'on', 'off', null, 'admin', 'release');
     const notifications = new CostGuardNotifications(store, { send: vi.fn(async () => {}) }, () => now);
@@ -52,12 +61,14 @@ describe('販売停止の無応答判定', () => {
     expect(await switches.read('sales')).toEqual(stopped);
     expect(await notifications.deliveryStatus(noticeId)).toEqual(pending);
     now += 1;
+    await recordActivity(store, now);
     await monitor.evaluate(sample(now, now));
     expect(await switches.read('sales')).toEqual(stopped);
   });
 
   it('検知記録の保存失敗は成功扱いせず、再送で停止と通知予定を確定する', async () => {
     const store = new MemoryCostGuardStore();
+    await recordActivity(store, initialTime - 14 * day);
     const switches = new CostGuardSwitches(store, () => initialTime);
     await switches.changeManual('sales', 'on', 'off', null, 'admin', 'release');
     const notifications = new CostGuardNotifications(store, { send: vi.fn(async () => {}) }, () => initialTime);
@@ -75,10 +86,12 @@ describe('販売停止の無応答判定', () => {
 
   it('時計の巻き戻りで活動時刻が未来になると停止成功と報告しない', async () => {
     const store = new MemoryCostGuardStore();
+    await recordActivity(store, initialTime - 14 * day);
     const switches = new CostGuardSwitches(store, () => initialTime);
     await switches.changeManual('sales', 'on', 'off', null, 'admin', 'release');
     const notifications = new CostGuardNotifications(store, { send: vi.fn(async () => {}) }, () => initialTime);
     const monitor = new CostGuardMonitor(switches, notifications, () => initialTime);
+    await recordActivity(store, initialTime + 1);
     await expect(monitor.evaluate(sample(initialTime, initialTime + 1)))
       .rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
     expect((await switches.read('sales')).state).toBe('on');
@@ -89,6 +102,9 @@ describe('販売停止の無応答判定', () => {
     const transactions: TransactWriteCommand[] = [];
     let reads = 0;
     const send = vi.fn(async (command: unknown) => {
+      if (command instanceof GetCommand && command.input.Key?.pk === salesActivityKey.pk) {
+        return { Item: { lastActivityAtMs: initialTime - 14 * day, revision: '33333333-3333-4333-8333-333333333333' } };
+      }
       if (command instanceof GetCommand && command.input.Key?.pk === 'FEATURE_SWITCH') {
         const index = Math.min(reads++, 1);
         return { Item: { switch: 'sales', state: index === 0 ? 'on' : state, revision: revisions[index] } };
@@ -125,6 +141,9 @@ describe('販売停止の無応答判定', () => {
   it('競合が再試行上限まで続けば停止成功と報告しない', async () => {
     let attempts = 0;
     const send = vi.fn(async (command: unknown) => {
+      if (command instanceof GetCommand && command.input.Key?.pk === salesActivityKey.pk) {
+        return { Item: { lastActivityAtMs: initialTime - 14 * day, revision: '33333333-3333-4333-8333-333333333333' } };
+      }
       if (command instanceof GetCommand && command.input.Key?.pk === 'FEATURE_SWITCH') {
         return { Item: { switch: 'sales', state: 'on', revision: '11111111-1111-4111-8111-111111111111' } };
       }

@@ -27,6 +27,14 @@ it('管理者 ID トークンの署名・対象・期限・種別を検証する
   await expect(verifier(await token(clientId, 'id', '5m', []))).resolves.toBeUndefined();
   await expect(verifier(await token('other-client', 'id', '5m'))).rejects.toThrow();
   await expect(verifier(await token(clientId, 'id', '-1m'))).rejects.toThrow();
+  const guard = cognitoAdminVerifier(issuer, clientId, createLocalJWKSet({ keys: [jwk] }), 'cost-guard-admin');
+  const guardToken = await token(clientId, 'id', '5m', ['cost-guard-admin']);
+  await expect(guard(guardToken)).resolves.toBe(actor);
+  await expect(verifier(guardToken)).resolves.toBeUndefined();
+  for (const groups of [['sales-admin'], ['contact-admin'], ['sales-admin', 'cost-guard-admin'],
+    ['contact-admin', 'cost-guard-admin']]) {
+    await expect(guard(await token(clientId, 'id', '5m', groups))).resolves.toBeUndefined();
+  }
   const otherKey = await generateKeyPair('RS256');
   const forged = await new SignJWT({ token_use: 'id' })
     .setProtectedHeader({ alg: 'RS256', kid: 'test-key' })

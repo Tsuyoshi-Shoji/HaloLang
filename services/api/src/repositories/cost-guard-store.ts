@@ -7,6 +7,7 @@ export type GuardKey = { readonly pk: string; readonly sk: string };
 export interface GuardTransaction {
   get<T extends object>(key: GuardKey): Promise<(T & { revision?: string }) | undefined>;
   put(key: GuardKey, value: object, revision?: string): string;
+  delete(key: GuardKey): void;
   validateReadSet(): void;
 }
 export interface GuardStore {
@@ -15,7 +16,7 @@ export interface GuardStore {
 }
 
 type Snapshot = { readonly key: GuardKey; readonly value: Record<string, unknown> | undefined };
-type Write = { readonly key: GuardKey; readonly value: Record<string, unknown> };
+type Write = { readonly key: GuardKey; readonly value: Record<string, unknown> | undefined };
 const encode = (key: GuardKey) => JSON.stringify([key.pk, key.sk]);
 
 export abstract class OptimisticGuardStore implements GuardStore {
@@ -31,7 +32,7 @@ export abstract class OptimisticGuardStore implements GuardStore {
         get: async <V extends object>(key: GuardKey) => {
           const id = encode(key);
           const pending = writes.get(id);
-          if (pending) return structuredClone(pending.value) as V & { revision?: string };
+          if (pending) return structuredClone(pending.value) as (V & { revision?: string }) | undefined;
           if (!reads.has(id)) reads.set(id, { key, value: await this.read<Record<string, unknown>>(key) });
           return structuredClone(reads.get(id)?.value) as (V & { revision?: string }) | undefined;
         },
@@ -42,11 +43,15 @@ export abstract class OptimisticGuardStore implements GuardStore {
           writes.set(id, { key, value: { ...structuredClone(value), revision } });
           return revision;
         },
+        delete: (key) => {
+          const id = encode(key);
+          if (!reads.has(id)) throw guardUnavailable();
+          writes.set(id, { key, value: undefined });
+        },
         validateReadSet: () => { validateReads = true; },
       });
       if (validateReads && reads.size === 0) throw guardUnavailable();
-      if ((writes.size === 0 && !validateReads) ||
-          await this.commit([...reads.values()], [...writes.values()])) return result;
+      if ((writes.size === 0 && !validateReads) || await this.commit([...reads.values()], [...writes.values()])) return result;
     }
     throw guardConflict();
   }
@@ -64,7 +69,10 @@ export class MemoryCostGuardStore extends OptimisticGuardStore {
     for (const { key, value } of reads) {
       if (JSON.stringify(this.records.get(encode(key))) !== JSON.stringify(value)) return false;
     }
-    for (const { key, value } of writes) this.records.set(encode(key), structuredClone(value));
+    for (const { key, value } of writes) {
+      if (value === undefined) this.records.delete(encode(key));
+      else this.records.set(encode(key), structuredClone(value));
+    }
     return true;
   }
 }
@@ -110,6 +118,13 @@ export class DynamoCostGuardStore extends OptimisticGuardStore {
           values[':state'] = value.state;
           condition += ' AND #state = :state';
         }
+        for (const field of ['epoch', 'counter', 'generation', 'lastActivityAtMs']) {
+          if (value[field] !== undefined) {
+            names[`#${field}`] = field;
+            values[`:${field}`] = value[field];
+            condition += ` AND #${field} = :${field}`;
+          }
+        }
       }
       const common = {
         TableName: this.table,
@@ -119,7 +134,9 @@ export class DynamoCostGuardStore extends OptimisticGuardStore {
       };
       const write = pending.get(encode(key));
       return write
-        ? { Put: { ...common, Item: { ...write.value, ...key } } }
+        ? write.value === undefined
+          ? { Delete: { ...common, Key: key } }
+          : { Put: { ...common, Item: { ...write.value, ...key } } }
         : { ConditionCheck: { ...common, Key: key } };
     });
     try {

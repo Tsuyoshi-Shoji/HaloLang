@@ -13,7 +13,7 @@
     "test": "vitest run --passWithNoTests",
     "api:dev": "tsx services/api/src/local-server.ts",
     "api:probe:webrtc": "tsx services/api/scripts/webrtc-probe.ts",
-    "api:build": "esbuild services/api/src/lambda.ts services/api/src/contact-admin-lambda.ts services/api/src/validation-call-lambda.ts services/api/src/validation-call-monitor.ts services/api/src/validation-call-watchdog.ts services/api/src/sales-admin-lambda.ts services/api/src/store-notification-worker.ts services/api/src/store-reconciliation-scheduler.ts --bundle --platform=node --target=node24 --format=cjs --outdir=services/api/dist && node services/api/scripts/copy-persona-config.mjs"
+    "api:build": "esbuild services/api/src/lambda.ts services/api/src/contact-admin-lambda.ts services/api/src/validation-call-lambda.ts services/api/src/validation-call-monitor.ts services/api/src/validation-call-watchdog.ts services/api/src/sales-admin-lambda.ts services/api/src/cost-guard-admin-lambda.ts services/api/src/store-notification-worker.ts services/api/src/store-reconciliation-scheduler.ts --bundle --platform=node --target=node24 --format=cjs --outdir=services/api/dist && node services/api/scripts/copy-persona-config.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

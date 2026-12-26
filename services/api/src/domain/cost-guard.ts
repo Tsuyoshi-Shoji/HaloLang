@@ -85,6 +85,7 @@ export interface GuardCallReservation {
 }
 
 export interface GuardCallReserve {
+  readonly permit: string;
   readonly device: GuardDevice;
   readonly callId: string;
   readonly operationId: string;

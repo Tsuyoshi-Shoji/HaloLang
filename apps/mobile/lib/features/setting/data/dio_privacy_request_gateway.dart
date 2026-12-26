@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:halolang/core/network/api_client.dart';
 import 'package:halolang/features/setting/domain/privacy_request_gateway.dart';
 
+const _maximumJstDailyRetryAfterSeconds = 86400;
+
 bool _hasExactKeys(Map<dynamic, dynamic> body, Set<String> expected) =>
     body.length == expected.length &&
     body.keys.every((key) => key is String && expected.contains(key));
@@ -13,18 +15,17 @@ class DioPrivacyRequestGateway implements PrivacyRequestGateway {
 
   PrivacyRequestError<T> _failure<T>(int? status, String? retryAfter) {
     final seconds = int.tryParse(retryAfter ?? '');
-    return PrivacyRequestError(
-      switch (status) {
-        400 || 413 => PrivacyRequestFailure.invalid,
-        401 => PrivacyRequestFailure.authentication,
-        409 => PrivacyRequestFailure.conflict,
-        429 => PrivacyRequestFailure.rateLimited,
-        _ => PrivacyRequestFailure.unavailable,
-      },
-      retryAfter: seconds != null && seconds > 0
-          ? Duration(seconds: seconds)
-          : null,
-    );
+    final isValidRetryAfter =
+        seconds != null &&
+        seconds > 0 &&
+        (status != 429 || seconds <= _maximumJstDailyRetryAfterSeconds);
+    return PrivacyRequestError(switch (status) {
+      400 || 413 => PrivacyRequestFailure.invalid,
+      401 => PrivacyRequestFailure.authentication,
+      409 => PrivacyRequestFailure.conflict,
+      429 => PrivacyRequestFailure.rateLimited,
+      _ => PrivacyRequestFailure.unavailable,
+    }, retryAfter: isValidRetryAfter ? Duration(seconds: seconds) : null);
   }
 
   @override

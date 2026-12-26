@@ -10,7 +10,9 @@ import {
   adjustGuardCost, changeCounter, costGuardKey, type GuardBudget, type GuardCounter,
   guardCallCost, guardCounter, guardFingerprint,
 } from './cost-guard-ledger.js';
+import type { GuardCallPermitVerifier } from './cost-guard-call-permit.js';
 import { CostGuardSwitches } from './cost-guard-switches.js';
+import { callRetentionGateKey } from './cost-guard-call-retention.js';
 import { enqueueGuardNotice } from './cost-guard-notifications.js';
 
 export interface GuardCallPricing {
@@ -24,15 +26,19 @@ export interface GuardCallOptions {
   readonly stopMarginMs: number;
   readonly entitlement: GuardEntitlementReader;
   readonly switches: CostGuardSwitches;
+  readonly permitVerifier: GuardCallPermitVerifier;
   readonly pricing: () => Promise<GuardCallPricing>;
   readonly clock?: () => number;
 }
 type Operation = { fingerprint: string; result: GuardCallReservation; ttlAt: number };
+type OperationReplayValidator = (tx: GuardTransaction, previous: Operation) => Promise<void>;
+type StartPermitRecord = { expiresAtMs: number; ttlAt: number };
 type DeviceSlot = { reservationId: string | null };
 type Capacity = { count: number };
 type Usage = GuardCounter & { lastUsedAtMs: number; ttlAt?: number };
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const callKey = (id: string) => costGuardKey(`CALL#${id}`);
+const startPermitKey = (id: string) => costGuardKey(`START_PERMIT#${digest(id)}`);
 const deviceKey = (device: GuardDevice) => costGuardKey(`DEVICE#${digest(device.deviceId)}`);
 const usageKey = (device: GuardDevice, month: string) =>
   costGuardKey(`TIME#${digest(device.deviceId)}#${month}`);
@@ -66,19 +72,35 @@ export class CostGuardCalls implements GuardCallApi {
   constructor(private readonly store: GuardStore, private readonly options: GuardCallOptions) {
     guardInteger(options.leaseMs, 1);
     guardInteger(options.stopMarginMs, 1);
-    if (options.leaseMs > 30_000 || options.stopMarginMs >= CALL_MAX_MS) throw guardUnavailable();
+    if (options.leaseMs > 30_000 || options.stopMarginMs >= CALL_MAX_MS ||
+        !options.permitVerifier || typeof options.permitVerifier.verify !== 'function') throw guardUnavailable();
     this.clock = options.clock ?? Date.now;
   }
 
+  get switches(): CostGuardSwitches { return this.options.switches; }
+
   async reserve(input: GuardCallReserve): Promise<GuardCallReservation> {
+    return (await this.acquire(input)).reservation;
+  }
+
+  // 再送では以前の結果を返すが、新しい上流接続を開始する権限を与えない。
+  async acquire(input: GuardCallReserve): Promise<{ acquired: boolean; reservation: GuardCallReservation }> {
+    let acquired = false;
     validateDevice(input.device);
     for (const text of [input.callId, input.operationId, input.ownerId, input.settingsFingerprint]) validateText(text);
+    if (typeof input.permit !== 'string' || !input.permit) throw guardUnavailable();
+    const permitExpiresAtMs = this.options.permitVerifier.verify({
+      device: input.device, callId: input.callId, permit: input.permit,
+    });
     guardInteger(input.requestedMs, 1);
     if (typeof input.occupation !== 'boolean') throw guardUnavailable();
-    return this.operation('reserve', input, async (tx) => {
+    const result = await this.operation('reserve', input, async (tx) => {
+      acquired = true;
+      await this.assertRetentionGateOpen(tx);
       const authority = await this.authorize(input.device, input.occupation);
       const pricing = await this.pricing();
       const now = this.now();
+      if (now >= permitExpiresAtMs) throw guardUnavailable();
       this.checkFresh(authority.verifiedAtMs, now);
       const period = jstPeriod(now);
       const markerKey = costGuardKey(`START#${digest(`${input.device.deviceId}:${input.callId}`)}`);
@@ -106,6 +128,8 @@ export class CostGuardCalls implements GuardCallApi {
       const reservationId = randomUUID();
       const key = callKey(reservationId);
       await tx.get(key);
+      const permitKey = startPermitKey(reservationId);
+      await tx.get(permitKey);
       const record: GuardCallReservation = {
         reservationId, device: input.device, callId: input.callId, ownerId: input.ownerId,
         settingsFingerprint: input.settingsFingerprint, occupation: input.occupation,
@@ -118,22 +142,47 @@ export class CostGuardCalls implements GuardCallApi {
         billedMs: null, actualMicroyen: null, closedAtMs: null, slotsReleased: false, lastUsedAtMs: now,
       };
       const result = this.save(tx, record);
+      tx.put(permitKey, {
+        expiresAtMs: permitExpiresAtMs,
+        ttlAt: Math.floor((now + GUARD_RETENTION_MS) / 1000),
+      });
       tx.put(markerKey, { reservationId });
       tx.put(deviceKey(input.device), { reservationId });
       tx.put(capacityKey, { count: count + 1 });
       tx.put(monthlyKey, { ...changeCounter(usage, 0, reservedMs), lastUsedAtMs: now });
       return result;
+    }, async (tx) => {
+      acquired = false;
+      tx.validateReadSet();
     });
+    if (this.now() >= permitExpiresAtMs) throw guardUnavailable();
+    return { acquired, reservation: result };
   }
 
   async markConnecting(input: GuardCallMutation): Promise<GuardCallReservation> {
-    return this.mutate('markConnecting', input, async (tx, current, now) => {
+    const result = await this.mutate('markConnecting', input, async (tx, current, now) => {
+      await this.assertRetentionGateOpen(tx);
       this.requireLive(current, now);
       if (current.phase !== 'reserved') throw guardConflict();
+      const permitExpiresAtMs = await this.startPermitExpiry(tx, current.reservationId);
+      if (now >= permitExpiresAtMs) throw guardUnavailable();
       await this.authorize(current.device, current.occupation);
-      this.requireLive(current, this.now());
-      return this.save(tx, { ...current, phase: 'connecting', connectingAtMs: now });
+      const checkedAtMs = this.now();
+      this.requireLive(current, checkedAtMs);
+      if (checkedAtMs >= permitExpiresAtMs) throw guardUnavailable();
+      return this.save(tx, { ...current, phase: 'connecting', connectingAtMs: checkedAtMs });
+    }, async (tx, previous) => {
+      await this.assertRetentionGateOpen(tx);
+      const current = await this.load(await tx.get<GuardCallReservation>(callKey(input.reservationId)), input.device);
+      const permitExpiresAtMs = await this.startPermitExpiry(tx, input.reservationId);
+      if (this.now() >= permitExpiresAtMs) throw guardUnavailable();
+      if (previous.result.phase !== 'connecting' || current.phase !== 'connecting' ||
+          current.revision !== previous.result.revision) throw guardConflict();
+      tx.validateReadSet();
     });
+    const permitExpiresAtMs = await this.readStartPermitExpiry(input.reservationId);
+    if (this.now() >= permitExpiresAtMs) throw guardUnavailable();
+    return result;
   }
 
   async confirmStarted(input: GuardCallMutation & { connectedAtMs: number }): Promise<GuardCallReservation> {
@@ -142,13 +191,47 @@ export class CostGuardCalls implements GuardCallApi {
       guardInteger(input.connectedAtMs);
       if (current.phase !== 'connecting' || current.connectingAtMs === null ||
           input.connectedAtMs < current.connectingAtMs || input.connectedAtMs > now) throw guardConflict();
+      const permitExpiresAtMs = await this.startPermitExpiry(tx, current.reservationId);
+      if (input.connectedAtMs >= permitExpiresAtMs) throw guardConflict();
       await this.authorize(current.device, current.occupation);
       this.requireLive(current, this.now());
       return this.save(tx, {
         ...current, phase: 'active', startedAtMs: input.connectedAtMs,
         hardStopAtMs: Math.min(current.hardStopAtMs, input.connectedAtMs + CALL_MAX_MS),
       });
+    }, async (tx, previous) => {
+      const current = await this.load(await tx.get<GuardCallReservation>(callKey(input.reservationId)), input.device);
+      const permitExpiresAtMs = await this.startPermitExpiry(tx, input.reservationId);
+      if (this.now() >= permitExpiresAtMs) throw guardUnavailable();
+      if (previous.result.phase !== 'active' || current.phase !== 'active' ||
+          current.revision !== previous.result.revision || current.startedAtMs !== input.connectedAtMs ||
+          input.connectedAtMs >= permitExpiresAtMs) throw guardConflict();
+      tx.validateReadSet();
     });
+  }
+
+  async assertConnectionStartAllowed(
+    input: Pick<GuardCallMutation, 'device' | 'reservationId' | 'expectedRevision' | 'fence'>,
+  ): Promise<void> {
+    validateDevice(input.device);
+    for (const text of [input.reservationId, input.expectedRevision]) validateText(text);
+    guardInteger(input.fence, 1);
+    let permitExpiresAtMs = 0;
+    try {
+      await this.store.transact(async (tx) => {
+        await this.assertRetentionGateOpen(tx);
+        const current = await this.load(await tx.get<GuardCallReservation>(callKey(input.reservationId)), input.device);
+        if (current.revision !== input.expectedRevision || current.fence !== input.fence) throw guardConflict();
+        this.requireLive(current, this.now());
+        if (current.phase !== 'connecting') throw guardConflict();
+        permitExpiresAtMs = await this.startPermitExpiry(tx, input.reservationId);
+        if (this.now() >= permitExpiresAtMs) throw guardUnavailable();
+        tx.validateReadSet();
+      });
+    } catch (error) {
+      throw error instanceof CostGuardError ? error : guardUnavailable();
+    }
+    if (this.now() >= permitExpiresAtMs) throw guardUnavailable();
   }
 
   async extend(input: GuardCallMutation & { additionalMs: number }): Promise<GuardCallReservation> {
@@ -223,8 +306,7 @@ export class CostGuardCalls implements GuardCallApi {
     return this.mutate('settle', input, async (tx, current, now) => {
       const { closedAtMs, connectedAtMs, billedMs } = this.closure(current, input.proof, now);
       if ((current.slotsReleased || current.closedAtMs !== null) &&
-          (closedAtMs !== current.closedAtMs || connectedAtMs !== current.startedAtMs ||
-            billedMs !== current.billedMs)) throw guardConflict();
+          (closedAtMs !== current.closedAtMs || connectedAtMs !== current.startedAtMs || billedMs !== current.billedMs)) throw guardConflict();
       if (current.settlementHold && (closedAtMs !== current.settlementHold.disconnectedAtMs ||
           billedMs !== current.settlementHold.measuredElapsedMs)) throw guardConflict();
       if (input.actualMicroyen !== undefined) guardInteger(input.actualMicroyen);
@@ -319,6 +401,7 @@ export class CostGuardCalls implements GuardCallApi {
   private async mutate(
     name: string, input: GuardCallMutation,
     action: (tx: GuardTransaction, current: GuardCallReservation, now: number) => Promise<GuardCallReservation>,
+    validateReplay?: OperationReplayValidator,
   ): Promise<GuardCallReservation> {
     validateDevice(input.device);
     for (const text of [input.reservationId, input.operationId, input.expectedRevision]) validateText(text);
@@ -327,13 +410,14 @@ export class CostGuardCalls implements GuardCallApi {
       const current = await this.load(await tx.get<GuardCallReservation>(callKey(input.reservationId)), input.device);
       if (current.revision !== input.expectedRevision || current.fence !== input.fence) throw guardConflict();
       return action(tx, current, this.now());
-    });
+    }, validateReplay);
   }
 
   private async operation(
     name: string,
     input: { device: GuardDevice; operationId: string },
     action: (tx: GuardTransaction) => Promise<GuardCallReservation>,
+    validateReplay?: OperationReplayValidator,
   ): Promise<GuardCallReservation> {
     const key = costGuardKey(`OP#${digest(`${input.device.deviceId}:${input.operationId}`)}`);
     const fingerprint = guardFingerprint({ name, input });
@@ -344,6 +428,7 @@ export class CostGuardCalls implements GuardCallApi {
           if (previous.ttlAt * 1000 <= this.now()) throw new CostGuardError('NOT_FOUND', 404);
           if (previous.fingerprint !== fingerprint) throw new CostGuardError('IDEMPOTENCY_CONFLICT', 409);
           validateReservation(previous.result);
+          await validateReplay?.(tx, previous);
           return previous.result;
         }
         const result = await action(tx);
@@ -387,9 +472,33 @@ export class CostGuardCalls implements GuardCallApi {
     return result;
   }
 
+  private async startPermitExpiry(tx: GuardTransaction, reservationId: string): Promise<number> {
+    const permit = await tx.get<StartPermitRecord>(startPermitKey(reservationId));
+    if (!permit) throw guardUnavailable();
+    guardInteger(permit.expiresAtMs);
+    guardInteger(permit.ttlAt, 1);
+    return permit.expiresAtMs;
+  }
+
+  private async readStartPermitExpiry(reservationId: string): Promise<number> {
+    try {
+      const permit = await this.store.read<StartPermitRecord>(startPermitKey(reservationId));
+      if (!permit) throw guardUnavailable();
+      guardInteger(permit.expiresAtMs);
+      guardInteger(permit.ttlAt, 1);
+      return permit.expiresAtMs;
+    } catch (error) {
+      throw error instanceof CostGuardError ? error : guardUnavailable();
+    }
+  }
+
   private checkFresh(verifiedAtMs: number, now: number): void {
     guardInteger(verifiedAtMs);
     if (verifiedAtMs > now || now - verifiedAtMs > 30_000) throw guardUnavailable();
+  }
+
+  private async assertRetentionGateOpen(tx: GuardTransaction): Promise<void> {
+    if (await tx.get(callRetentionGateKey)) throw guardUnavailable();
   }
 
   private async pricing(): Promise<GuardCallPricing> {

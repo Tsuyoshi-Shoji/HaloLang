@@ -119,6 +119,7 @@ class WebSocketRealtimeCallClient
     final channel = _channel;
     if (!_isConnected ||
         _isClosing ||
+        _terminalFailure ||
         !_microphoneEnabled ||
         _turnGuard?.call() == null ||
         _awaitingResponse ||
@@ -175,6 +176,7 @@ class WebSocketRealtimeCallClient
         !_awaitingResponse ||
         !_isConnected ||
         _isClosing ||
+        _terminalFailure ||
         !_microphoneEnabled ||
         _turnGuard?.call() == null) {
       return;

@@ -83,6 +83,7 @@ export function cognitoAdminVerifier(
   issuer: string,
   clientId: string,
   keys: JWTVerifyGetKey = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`)),
+  group: 'sales-admin' | 'cost-guard-admin' = 'sales-admin',
 ) {
   return async (token: string): Promise<string | undefined> => {
     const { payload } = await jwtVerify(token, keys, {
@@ -90,7 +91,8 @@ export function cognitoAdminVerifier(
       requiredClaims: ['sub', 'iat', 'exp'], maxTokenAge: '15m',
     });
     if (payload.token_use !== 'id' || !Array.isArray(payload['cognito:groups']) ||
-        !payload['cognito:groups'].includes('sales-admin') ||
+        !payload['cognito:groups'].includes(group) ||
+        payload['cognito:groups'].includes(group === 'sales-admin' ? 'cost-guard-admin' : 'sales-admin') ||
         payload['cognito:groups'].includes('contact-admin') ||
         typeof payload.sub !== 'string' ||
         !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(payload.sub)) {

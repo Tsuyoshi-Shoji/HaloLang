@@ -10,6 +10,7 @@ import { guardStopDecisions, CostGuardMonitor, type GuardMonitorSample } from '.
 import { CostGuardNotifications, type GuardNoticeSender } from '../src/integrations/cost-guard-notifications.js';
 import { CostGuardPricing } from '../src/integrations/cost-guard-pricing.js';
 import { CostGuardAccounting } from '../src/integrations/cost-guard-accounting.js';
+import { salesActivityKey } from '../src/integrations/cost-guard-admin-activity.js';
 import { CostGuardSwitches } from '../src/integrations/cost-guard-switches.js';
 import { costGuardKey, type GuardCostLedger } from '../src/integrations/cost-guard-ledger.js';
 import { DynamoCostGuardStore, MemoryCostGuardStore } from '../src/repositories/cost-guard-store.js';
@@ -19,8 +20,12 @@ async function setup() {
   const store = new MemoryCostGuardStore();
   const switches = new CostGuardSwitches(store, () => now);
   for (const feature of ['call', 'occupation', 'chatFree', 'chatPaid', 'sales'] as const) {
-    await switches.changeManual(feature, 'on', 'off', null, 'admin', 'recovery');
+    await switches.changeManual(feature, 'on', 'off', null, 'admin', 'release');
   }
+  await store.transact(async (tx) => {
+    await tx.get(salesActivityKey);
+    tx.put(salesActivityKey, { lastActivityAtMs: now });
+  });
   const send = vi.fn<GuardNoticeSender['send']>(async () => {});
   const notifications = new CostGuardNotifications(store, { send }, () => now);
   const monitor = new CostGuardMonitor(switches, notifications, () => now);
@@ -38,6 +43,249 @@ async function setup() {
 }
 
 describe('原価停止の閾値・監視・通知', () => {
+  it('管理者の無活動14日直前・境界と不正・未来の活動時刻を区別する', async () => {
+    const f = await setup();
+    const fourteenDays = 14 * 86_400_000;
+    expect(guardStopDecisions({ ...f.sample(), lastAdminOrMonitoringAtMs: f.now - fourteenDays + 1 }, f.now))
+      .toEqual([]);
+    expect(guardStopDecisions({ ...f.sample(), lastAdminOrMonitoringAtMs: f.now - fourteenDays }, f.now))
+      .toMatchObject([{ feature: 'sales', code: 'adminAbsence' }]);
+    for (const invalid of [-1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER, f.now + 1, undefined]) {
+      expect(() => guardStopDecisions({ ...f.sample(), lastAdminOrMonitoringAtMs: invalid as number }, f.now)).toThrow();
+    }
+  });
+
+  it('不正な活動時刻は重大通知して失敗を返し、他の検知済み停止は妨げない', async () => {
+    const f = await setup();
+    await expect(f.monitor.evaluate({
+      ...f.sample(), lastAdminOrMonitoringAtMs: f.now + 1,
+      safetyFiveMinutes: { failures: 5, total: 20 },
+    })).rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    expect((await f.switches.read('call')).state).toBe('off');
+    await f.notifications.deliver('admin-activity:sample');
+    expect(f.send).toHaveBeenCalledWith(
+      'email', expect.objectContaining({ code: 'adminActivityUnavailable', feature: 'sales' }),
+      'admin-activity:sample:email', expect.any(AbortSignal),
+    );
+    expect(f.send).not.toHaveBeenCalledWith(
+      'sms', expect.objectContaining({ code: 'adminActivityUnavailable' }),
+      'admin-activity:sample:sms', expect.any(AbortSignal),
+    );
+  });
+
+  it.each(['missing', 'future', 'invalid', 'readFailure', 'writeFailure'] as const)(
+    '14日無活動停止の%sでは成功せず重大通知を試みる', async (failure) => {
+      const f = await setup();
+      const old = f.now - 14 * 86_400_000;
+      await f.store.transact(async (tx) => {
+        await tx.get(salesActivityKey);
+        if (failure === 'missing') tx.delete(salesActivityKey);
+        else {
+          tx.put(salesActivityKey, { lastActivityAtMs: failure === 'future' ? f.now + 1 : failure === 'invalid' ? -1 : old });
+        }
+      });
+      if (failure === 'readFailure') {
+        const read = f.store.read.bind(f.store);
+        vi.spyOn(f.store, 'read').mockImplementation((key) =>
+          key.pk === salesActivityKey.pk ? Promise.reject(new Error('read failed')) : read(key));
+      }
+      if (failure === 'writeFailure') {
+        const transact = f.store.transact.bind(f.store);
+        vi.spyOn(f.store, 'transact').mockRejectedValueOnce(new Error('write failed'))
+          .mockImplementation((action) => transact(action));
+      }
+      await expect(f.monitor.evaluate(f.sample()))
+        .rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+      expect((await f.switches.read('sales')).state).toBe('on');
+      await f.notifications.deliver('admin-activity:sample');
+      expect(f.send).toHaveBeenCalledOnce();
+      expect(f.send.mock.calls[0]?.[0]).toBe('email');
+    },
+  );
+
+  it('14日境界の停止は活動・状態revisionの条件と監査・検知・通知を同時に確定する', async () => {
+    const now = Date.UTC(2026, 11, 15);
+    const revision = '11111111-1111-4111-8111-111111111111';
+    const transactions: TransactWriteCommand[] = [];
+    const send = vi.fn(async (command: unknown) => {
+      if (command instanceof GetCommand && command.input.Key?.pk === 'FEATURE_SWITCH') {
+        return { Item: { switch: 'sales', state: 'on', revision } };
+      }
+      if (command instanceof GetCommand && command.input.Key?.pk === salesActivityKey.pk) {
+        return { Item: { lastActivityAtMs: now - 14 * 86_400_000, revision } };
+      }
+      if (command instanceof TransactWriteCommand) transactions.push(command);
+      return {};
+    });
+    const store = new DynamoCostGuardStore('table', { send } as unknown as DynamoDBDocumentClient);
+    const switches = new CostGuardSwitches(store, () => now);
+    const result = await switches.stop('sales', 'absence', 'adminAbsence');
+    expect(result.state).toBe('off');
+    const items = transactions[0].input.TransactItems!;
+    expect(items.find((item) => item.ConditionCheck?.Key?.pk === salesActivityKey.pk)?.ConditionCheck)
+      .toMatchObject({ ExpressionAttributeValues: { ':revision': revision, ':lastActivityAtMs': now - 14 * 86_400_000 } });
+    expect(items.find((item) => item.Put?.Item?.pk === 'FEATURE_SWITCH')?.Put)
+      .toMatchObject({ ExpressionAttributeValues: { ':revision': revision, ':state': 'on' }, Item: { state: 'off' } });
+    expect(items.find((item) => item.Put?.Item?.pk === 'AUDIT#sales')?.Put?.Item)
+      .toMatchObject({ revision: result.revision, reason: 'incident', changedBy: 'auto' });
+    expect(items.some((item) => String(item.Put?.Item?.pk).startsWith('GUARD_DETECTION#sales'))).toBe(true);
+    expect(items.some((item) => String(item.Put?.Item?.pk).startsWith('COST_GUARD#NOTICE#'))).toBe(true);
+  });
+
+  it('活動更新とのrevision競合後は再読込し新しい活動があれば停止しない', async () => {
+    const now = Date.UTC(2026, 11, 15);
+    const revision = '11111111-1111-4111-8111-111111111111';
+    const transactions: TransactWriteCommand[] = [];
+    let activityReads = 0;
+    const send = vi.fn(async (command: unknown) => {
+      if (command instanceof GetCommand && command.input.Key?.pk === 'FEATURE_SWITCH') {
+        return { Item: { switch: 'sales', state: 'on', revision } };
+      }
+      if (command instanceof GetCommand && command.input.Key?.pk === salesActivityKey.pk) {
+        const updated = activityReads++ > 0;
+        return { Item: {
+          lastActivityAtMs: updated ? now : now - 14 * 86_400_000,
+          revision: updated ? '22222222-2222-4222-8222-222222222222' : revision,
+        } };
+      }
+      if (command instanceof TransactWriteCommand) {
+        transactions.push(command);
+        if (transactions.length === 1) throw new TransactionCanceledException({
+          message: 'conflict', $metadata: {}, CancellationReasons: [{ Code: 'ConditionalCheckFailed' }],
+        });
+      }
+      return {};
+    });
+    const store = new DynamoCostGuardStore('table', { send } as unknown as DynamoDBDocumentClient);
+    const result = await new CostGuardSwitches(store, () => now).stop('sales', 'absence', 'adminAbsence');
+    expect(result.state).toBe('on');
+    expect(activityReads).toBe(2);
+    expect(transactions[1].input.TransactItems!.every((item) => item.ConditionCheck !== undefined)).toBe(true);
+  });
+
+  it('古い標本でも新しい活動が確認できれば停止決定として報告しない', async () => {
+    const f = await setup();
+    await f.store.transact(async (tx) => {
+      await tx.get(salesActivityKey);
+      tx.put(salesActivityKey, { lastActivityAtMs: f.now });
+    });
+    expect(await f.monitor.evaluate({
+      ...f.sample(), lastAdminOrMonitoringAtMs: f.now - 14 * 86_400_000,
+    })).toEqual([]);
+    expect((await f.switches.read('sales')).state).toBe('on');
+  });
+
+  it('標本が新しくても保存された活動が14日を経過していれば販売を停止する', async () => {
+    const f = await setup();
+    await f.store.transact(async (tx) => {
+      await tx.get(salesActivityKey);
+      tx.put(salesActivityKey, { lastActivityAtMs: f.now - 14 * 86_400_000 });
+    });
+    expect(await f.monitor.evaluate(f.sample())).toMatchObject([{ feature: 'sales', code: 'adminAbsence' }]);
+    expect((await f.switches.read('sales')).state).toBe('off');
+  });
+
+  it('無活動検知の再送は手動変更を上書きせず現在の状態を返す', async () => {
+    const f = await setup();
+    await f.store.transact(async (tx) => {
+      await tx.get(salesActivityKey);
+      tx.put(salesActivityKey, { lastActivityAtMs: f.now - 14 * 86_400_000 });
+    });
+    expect(await f.monitor.evaluate(f.sample())).toMatchObject([{ feature: 'sales', code: 'adminAbsence' }]);
+    const stopped = await f.switches.read('sales');
+    const reopened = await f.switches.changeManual('sales', 'on', 'off', stopped.revision, 'admin', 'recovery');
+    expect(await f.monitor.evaluate(f.sample())).toEqual([]);
+    expect(await f.switches.read('sales')).toEqual(reopened);
+  });
+
+  it('購入失敗検知の再送でも古い停止結果を現在の状態として報告しない', async () => {
+    const f = await setup();
+    const sample = { ...f.sample(), purchaseFailuresOneHour: 6 };
+    expect(await f.monitor.evaluate(sample)).toMatchObject([{ feature: 'sales', code: 'purchaseFailure' }]);
+    const stopped = await f.switches.read('sales');
+    const reopened = await f.switches.changeManual('sales', 'on', 'off', stopped.revision, 'admin', 'recovery');
+    expect(await f.monitor.evaluate(sample)).toEqual([]);
+    expect(await f.switches.read('sales')).toEqual(reopened);
+  });
+
+  it('検知再送中の管理変更は読取条件競合で再判定する', async () => {
+    const now = Date.UTC(2026, 11, 15);
+    const revisions = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+    const transactions: TransactWriteCommand[] = [];
+    let switchReads = 0;
+    const send = vi.fn(async (command: unknown) => {
+      if (command instanceof GetCommand && command.input.Key?.pk === 'FEATURE_SWITCH') {
+        const index = Math.min(switchReads++, 1);
+        return { Item: { switch: 'sales', state: index === 0 ? 'on' : 'off', revision: revisions[index] } };
+      }
+      if (command instanceof GetCommand && command.input.Key?.pk === 'GUARD_DETECTION#sales') {
+        return { Item: { revision: revisions[0], result: { state: 'off' } } };
+      }
+      if (command instanceof TransactWriteCommand) {
+        transactions.push(command);
+        if (transactions.length === 1) throw new TransactionCanceledException({
+          message: 'conflict', $metadata: {}, CancellationReasons: [{ Code: 'ConditionalCheckFailed' }],
+        });
+      }
+      return {};
+    });
+    const store = new DynamoCostGuardStore('table', { send } as unknown as DynamoDBDocumentClient);
+    const result = await new CostGuardSwitches(store, () => now).stop('sales', 'same', 'purchaseFailure');
+    expect(result).toMatchObject({ state: 'off', revision: revisions[1] });
+    expect(transactions).toHaveLength(2);
+    expect(transactions[1].input.TransactItems).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ConditionCheck: expect.objectContaining({
+        Key: { pk: 'FEATURE_SWITCH', sk: 'sales' },
+        ExpressionAttributeValues: { ':revision': revisions[1], ':state': 'off' },
+      }) }),
+    ]));
+    expect(transactions[1].input.TransactItems!.every((item) => item.ConditionCheck)).toBe(true);
+  });
+
+  it('revision競合が続いて再試行上限に達した場合は成功扱いせず通知する', async () => {
+    const now = Date.UTC(2026, 11, 15);
+    const revision = '11111111-1111-4111-8111-111111111111';
+    let writes = 0;
+    const send = vi.fn(async (command: unknown) => {
+      if (command instanceof GetCommand && command.input.Key?.pk === 'FEATURE_SWITCH') {
+        return { Item: { switch: 'sales', state: 'on', revision } };
+      }
+      if (command instanceof GetCommand && command.input.Key?.pk === salesActivityKey.pk) {
+        return { Item: { lastActivityAtMs: now - 14 * 86_400_000, revision } };
+      }
+      if (command instanceof TransactWriteCommand) {
+        writes++;
+        if (command.input.TransactItems?.some((item) => item.Put?.Item?.pk === 'FEATURE_SWITCH')) {
+          throw new TransactionCanceledException({
+            message: 'conflict', $metadata: {}, CancellationReasons: [{ Code: 'ConditionalCheckFailed' }],
+          });
+        }
+      }
+      return {};
+    });
+    const store = new DynamoCostGuardStore('table', { send } as unknown as DynamoDBDocumentClient);
+    const switches = new CostGuardSwitches(store, () => now);
+    const notifications = new CostGuardNotifications(store, { send: async () => {} }, () => now);
+    const sample = (await setup()).sample();
+    await expect(new CostGuardMonitor(switches, notifications, () => now).evaluate({
+      ...sample, measuredAtMs: now, lastEvaluationAtMs: now,
+      lastAdminOrMonitoringAtMs: now - 14 * 86_400_000,
+    })).rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    expect(writes).toBe(9);
+  });
+
+  it('自動監視の実行は管理者の明示的な監視確認を更新しない', async () => {
+    const f = await setup();
+    await f.store.transact(async (tx) => {
+      await tx.get(salesActivityKey);
+      tx.put(salesActivityKey, { lastActivityAtMs: f.now });
+    });
+    const before = await f.store.read(salesActivityKey);
+    f.now += 60_000;
+    await f.monitor.evaluate(f.sample());
+    expect(await f.store.read(salesActivityKey)).toEqual(before);
+  });
+
   it.each(['on', 'off'] as const)('sales の管理操作との競合後は最新状態 %s を再読込して判断する', async (state) => {
     const revisions = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
     const transactions: TransactWriteCommand[] = [];

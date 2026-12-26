@@ -38,3 +38,36 @@ Google voided は purchaseToken を取得し返金種別を区別しない。通
 OneDrive外の一時コピーと読み取り専用AVD halolang_sqlcipher_poc で flutter test --no-pub integration_test/sqlcipher_persistence_test.dart -d emulator-5560 を実行し2件成功。専用の一時ファイルとFlutterSecureStorageの試験用キーで、合成した日次振り返りの再オープン、鍵喪失・不一致後に別鍵の空DBとなることを確認。失った会話の復元はできない。OS再起動、実機、バックアップ復元の受入は残る。
 
 debug統合Manifestの入口は app.halolang.mobile.MainActivity。ソース記載分に加え BLUETOOTH、WAKE_LOCK、com.android.vending.BILLING、アプリ固有の DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION がある。releaseで再確認する。flutter_webrtc のKotlinプラグイン適用に将来の非互換警告あり。
+
+## 12月26日追補　agent-1〜4 の作業ツリー統合
+
+上記の初回検証後、main の 64c24aa に対して各作業ツリーの未コミット・未追跡ファイルを照合。共通の古い状態に戻さず、以下を統合した。元の作業ツリーは変更していない。
+
+| 担当 | 反映内容 | 残る境界 |
+|---|---|---|
+| agent-1 | プラン変更監視の未完配送再試行・完了記録の分割削除、配送ID置換対策、購入照合の継続試験、管理者活動時刻の分類 | 本番のカーソル保護・実配送・スケジューラーは未接続。照合は現行の定数サイズの循環検出を維持 |
+| agent-2 | 永続活動記録の読取と14日境界の再判定、管理操作の競合検査、署名付き開始許可の期限判定、通話保持の凍結・停止・分割削除部品 | 管理者活動の巻戻り対策と確定時刻は模擬検証のみ。予約・接続時に削除ゲートを参照するが、全書込経路の目録登録・定期削除・実データ移行は未完 |
+| agent-3 | 問い合わせ保守のローカル実行・監視再送、プライバシー請求の待ち時間検証と例外処理、外部フォーム起動失敗時の処理 | 既存の耐久チェックポイント経路を維持。ローカル実行は単一プロセス用。受付・管理の固定拒否を維持 |
+| agent-4 | 検証通話の履歴保存DI、保存先欠落時の拒否、遅延接続と削除の競合対策、保留専用DBと旧値複製、Qwenの原価予約連携 | 専用DBは既存ファイルだけを開く。実端末での初期化・共有排他・旧保留切替は未実施。createGuardedQwenCall は通話ごとに生成する組み立て関数。商用経路には登録していない |
+
+旧18歳確認と関連試験、旧365日保持、SMS、自動復旧は採用しない。削除競合のパッチはコード・試験で反映し、パッチ本体と旧作業計画・TODOは複製していない。秘密情報、実AI、AWS、ストア、署名・配布操作は使用していない。
+
+統合後に npm run typecheck、npm run lint、npm test（87ファイル1,019件）、npm run api:build、法務サイト8件、dart format、flutter analyze --no-pub、関連Flutter試験179件が成功。OneDrive外のコピーと読み取り専用Androidエミュレーターで sqlcipher_storage_device_test.dart の26件が成功。追加6件は一時ファイルを使った保留専用DB試験。実機・OS復元や本番運用の受入は別途必要。
+
+## AWS移行準備の追補（ローカル検証）
+
+サービスのSAMテンプレートに EnableCostGuardAdmin を追加した。既定値は false。販売管理を開かず、Cognitoの管理者作成限定・MFA必須のユーザープールと専用グループ cost-guard-admin を利用できる。販売・問い合わせとの兼任トークンは拒否する。API Gatewayへの経路追加はない。運用者には対象関数だけの lambda:InvokeFunction 権限が別途必要。
+
+### 変更前の判定
+
+1. 個別承認後に東京リージョンの halolang-validation でスタック構成を照合。既存スタックの置換・削除、過去の検証用無制限設定、実AI・課金・問い合わせ有効化の有無を確認。秘密値、ユーザーデータ、認証トークンは証跡に含めない。
+2. テスト方式を決定。既存の商用SAMは実AIを要求し、Lambda上のローカル模擬モードを拒否する。模擬テストにそのまま使わない。実AI方式では Play Integrity のプロジェクト番号・パッケージ・署名証明書、検証用シークレット、費用上限、監視と停止の責任者を確定する。
+3. 変更セット作成と実行を分け、対象・差分・費用・復旧手順を提示して各承認を得る。Cognito、Lambda、ログ、DynamoDBの費用と保持リソースを確認。デプロイだけでスイッチは開かない。
+
+### 原価停止管理の手順（実行前）
+
+- 関数名はスタック名に -cost-guard-admin を付ける。直接呼出しイベントの method は GET または POST、authorization は専用グループの Bearer ID トークン。トークンはコマンド履歴・ログ・ファイルに残さない。
+- GET で対象機能の state、revision、causes を照合する。空表は off、revision は null。POST の body は feature、state、expectedState、expectedRevision、reason を含むJSON文字列。sales は変更不可。開放には個別承認と recovery が必要。承認のない機能は off のまま維持する。
+- 409や応答不明は再照会し、旧版で自動再送しない。障害時は対象を off にしてから疎通と監査を確認し、管理経路を無効化する場合はその後に行う。関数の無効化だけではスイッチは戻らない。旧テンプレートへの復旧時は保持対象のユーザープールとテーブルを照合する。
+
+SAM validate --lint（東京）、型検査、ESLint、APIビルド、API 1,022件、法務サイト8件成功。AWSへの配備、IAM・MFA・実監査、法務承認、署名済みAAB、Play Consoleでの受入は未実施。

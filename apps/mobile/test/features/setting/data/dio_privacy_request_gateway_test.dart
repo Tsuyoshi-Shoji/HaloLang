@@ -60,6 +60,42 @@ void main() {
     expect(failure.retryAfter, const Duration(seconds: 30));
   });
 
+  test('次のJST日付までの最大再試行時間を受け付ける', () async {
+    when(
+      () => api.request(
+        'POST',
+        '/v1/privacy-request-codes',
+        data: any(named: 'data'),
+      ),
+    ).thenAnswer((_) async => _response(429, {}, retryAfter: '86400'));
+
+    final result = await gateway.issue();
+
+    expect(result, isA<PrivacyRequestError<PrivacyRequestCode>>());
+    final failure = result as PrivacyRequestError<PrivacyRequestCode>;
+    expect(failure.failure, PrivacyRequestFailure.rateLimited);
+    expect(failure.retryAfter, const Duration(seconds: 86400));
+  });
+
+  for (final retryAfter in ['0', '-1', '86401', 'invalid']) {
+    test('契約外のRetry-After値 $retryAfter は待ち時間にしない', () async {
+      when(
+        () => api.request(
+          'POST',
+          '/v1/privacy-request-codes',
+          data: any(named: 'data'),
+        ),
+      ).thenAnswer((_) async => _response(429, {}, retryAfter: retryAfter));
+
+      final result = await gateway.issue();
+
+      expect(result, isA<PrivacyRequestError<PrivacyRequestCode>>());
+      final failure = result as PrivacyRequestError<PrivacyRequestCode>;
+      expect(failure.failure, PrivacyRequestFailure.rateLimited);
+      expect(failure.retryAfter, isNull);
+    });
+  }
+
   test('発行応答に未知キーが含まれる場合は成功扱いしない', () async {
     when(
       () => api.request(

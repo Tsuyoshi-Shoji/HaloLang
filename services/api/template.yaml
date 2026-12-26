@@ -62,6 +62,10 @@ Parameters:
     Default: ''
     Description: プラン変更許可の期限（ミリ秒）。未設定時は発行しない
     AllowedPattern: '|[1-9][0-9]*'
+  EnableCostGuardAdmin:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
   EnableSalesAdmin:
     Type: String
     Default: 'false'
@@ -88,6 +92,8 @@ Parameters:
 Conditions:
   HasStoreBilling: !Not [!Equals [!Ref StoreBillingSecretArn, '']]
   HasPlanChangeIntentTtl: !Not [!Equals [!Ref PlanChangeIntentTtlMs, '']]
+  HasCostGuardAdmin: !Equals [!Ref EnableCostGuardAdmin, 'true']
+  HasAdminIdentity: !Or [!Condition HasSalesAdmin, !Condition HasCostGuardAdmin]
   HasSalesAdmin: !Equals [!Ref EnableSalesAdmin, 'true']
   HasContactApi: !And
     - !Equals [!Ref EnableContactApi, 'true']
@@ -244,7 +250,7 @@ Resources:
 
   SalesAdminUserPool:
     Type: AWS::Cognito::UserPool
-    Condition: HasSalesAdmin
+    Condition: HasAdminIdentity
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
@@ -259,7 +265,7 @@ Resources:
 
   SalesAdminUserPoolClient:
     Type: AWS::Cognito::UserPoolClient
-    Condition: HasSalesAdmin
+    Condition: HasAdminIdentity
     Properties:
       UserPoolId: !Ref SalesAdminUserPool
       GenerateSecret: false
@@ -274,6 +280,45 @@ Resources:
         AccessToken: minutes
         IdToken: minutes
         RefreshToken: days
+
+  CostGuardAdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: HasCostGuardAdmin
+    Properties:
+      UserPoolId: !Ref SalesAdminUserPool
+      GroupName: cost-guard-admin
+
+  CostGuardAdminLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: HasCostGuardAdmin
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-cost-guard-admin'
+      RetentionInDays: 14
+
+  CostGuardAdminFunction:
+    Type: AWS::Serverless::Function
+    Condition: HasCostGuardAdmin
+    DependsOn: CostGuardAdminLogGroup
+    Properties:
+      CodeUri: dist
+      FunctionName: !Sub '${AWS::StackName}-cost-guard-admin'
+      Handler: cost-guard-admin-lambda.handler
+      Runtime: nodejs24.x
+      MemorySize: 256
+      Timeout: 15
+      Environment:
+        Variables:
+          COST_GUARD_TABLE: !Ref CostGuardTable
+          ADMIN_ISSUER: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${SalesAdminUserPool}'
+          ADMIN_CLIENT_ID: !Ref SalesAdminUserPoolClient
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem]
+              Resource: !GetAtt CostGuardTable.Arn
+              Condition:
+                ForAllValues:StringEquals:
+                  dynamodb:LeadingKeys: ['FEATURE_SWITCH', 'AUDIT#chatFree', 'AUDIT#chatPaid', 'AUDIT#occupation', 'AUDIT#call']
 
   SalesAdminGroup:
     Type: AWS::Cognito::UserPoolGroup
@@ -685,7 +730,7 @@ Resources:
                 - dynamodb:ConditionCheckItem
                 - dynamodb:TransactWriteItems
               Resource: !GetAtt FeatureSwitchTable.Arn
-        # chat-api は停止スイッチを読むだけ。変更は管理 API（未接続）だけが行う。
+        # chat-api は停止スイッチを読むだけ。手動変更はオプションの管理 Lambda に限定する。
         - Statement:
             - Effect: Allow
               Action:
@@ -1293,10 +1338,10 @@ Outputs:
     Description: 管理者専用販売スイッチ API
     Value: !Sub 'https://${SalesAdminGateway}.execute-api.${AWS::Region}.${AWS::URLSuffix}/api'
   SalesAdminUserPoolId:
-    Condition: HasSalesAdmin
+    Condition: HasAdminIdentity
     Value: !Ref SalesAdminUserPool
   SalesAdminClientId:
-    Condition: HasSalesAdmin
+    Condition: HasAdminIdentity
     Value: !Ref SalesAdminUserPoolClient
   OperationsTable:
     Description: 運用キューを持つ DynamoDB テーブル

@@ -166,7 +166,7 @@ class CallCubit extends Cubit<CallState> {
       return;
     }
     _historyFailed = false;
-    if (_client is ManualCallMicrophoneLifecycle && historyRepository == null) {
+    if (requiresStoredConsent && historyRepository == null) {
       _fail(RealtimeCallFailureKind.unavailable, stopResources: false);
       return;
     }
@@ -881,7 +881,7 @@ class CallCubit extends Cubit<CallState> {
 
   Future<void> _closeClientAfterFailure() async {
     try {
-      await _client.close();
+      await _closeClient();
     } on Object {
       if (!isClosed) {
         emit(state.copyWith(failure: RealtimeCallFailureKind.stopUnconfirmed));

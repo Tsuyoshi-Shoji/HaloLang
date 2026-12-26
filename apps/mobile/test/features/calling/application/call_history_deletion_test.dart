@@ -230,6 +230,170 @@ void main() {
     await cubit.close();
     await client.dispose();
   });
+
+  for (final blockFirstClose in [false, true]) {
+    test('接続完了が遅れた場合も終了操作後に再停止する（最初の停止待ち: $blockFirstClose）', () async {
+      final client = _DelayedConnectClient(blockFirstClose: blockFirstClose);
+      final history = _History([]);
+      final feedback = _Feedback();
+      final cubit = _createCubit(client, history, feedback);
+      final starting = cubit.startCall();
+      await _flush();
+      expect(client.connectCount, 1);
+      expect(await cubit.prepareHistoryDeletion(), isTrue);
+      await _flush();
+      expect(client.closeCount, 1);
+      expect(cubit.state.failure, RealtimeCallFailureKind.stopUnconfirmed);
+      client.connectComplete.complete();
+      await starting;
+      await _flush();
+      if (blockFirstClose) {
+        expect(client.closeCount, 1);
+        expect(client.upstreamConnected, isTrue);
+        client.firstCloseComplete.complete();
+      }
+      await _flush();
+      expect(client.closeCount, 2);
+      expect(client.upstreamConnected, isFalse);
+      expect(cubit.state.failure, RealtimeCallFailureKind.stopUnconfirmed);
+      client.transcript('削除後の遅延発話');
+      await cubit.retryCallFeedback();
+      await cubit.startCall();
+      await _flush();
+      expect(history.saved, isEmpty);
+      expect(feedback.submissionCount, 0);
+      expect(client.connectCount, 1);
+      await cubit.close();
+      await client.dispose();
+    });
+  }
+
+  test('通常終了の停止待ち中に削除しても遅延接続を再停止する', () async {
+    final client = _DelayedConnectClient(blockFirstClose: true);
+    final cubit = _createCubit(client, _History([]), _Feedback());
+    final starting = cubit.startCall();
+    await _flush();
+    final ending = cubit.endCall();
+    await _flush();
+    expect(client.closeCount, 1);
+    expect(await cubit.prepareHistoryDeletion(), isTrue);
+    client.connectComplete.complete();
+    await starting;
+    await _flush();
+    expect(client.closeCount, 1);
+    client.firstCloseComplete.complete();
+    expect(await ending, isFalse);
+    await _flush();
+    expect(client.closeCount, 2);
+    expect(client.upstreamConnected, isFalse);
+    expect(cubit.state.failure, RealtimeCallFailureKind.stopUnconfirmed);
+    await cubit.close();
+    await client.dispose();
+  });
+
+  test('遅延接続が例外を返しても上流を再停止する', () async {
+    final client = _DelayedConnectClient(
+      blockFirstClose: false,
+      failConnect: true,
+    );
+    final history = _History([]);
+    final cubit = _createCubit(client, history, _Feedback());
+    final starting = cubit.startCall();
+    await _flush();
+    expect(await cubit.prepareHistoryDeletion(), isTrue);
+    await _flush();
+    client.connectComplete.complete();
+    await starting;
+    await _flush();
+    expect(client.closeCount, 2);
+    expect(client.upstreamConnected, isFalse);
+    expect(cubit.state.failure, RealtimeCallFailureKind.stopUnconfirmed);
+    expect(history.saved, isEmpty);
+    await cubit.close();
+    await client.dispose();
+  });
+
+  test('終了時の振り返り待ち中に削除しても停止未確認を維持する', () async {
+    final client = _DelayedConnectClient(blockFirstClose: false);
+    final feedback = _Feedback();
+    final cubit = _createCubit(
+      client,
+      _History([]),
+      feedback,
+      feedbackEnabled: true,
+    );
+    final starting = cubit.startCall();
+    await _flush();
+    for (final text in ['一つ目の発話', '二つ目の発話', '三つ目の発話']) {
+      client.transcript(text);
+    }
+    await _flush();
+    final ending = cubit.endCall();
+    await _flush();
+    expect(feedback.submissionCount, 1);
+    final deletion = cubit.prepareHistoryDeletion();
+    feedback.completion.complete(
+      ConversationFeedback(
+        scores: const {},
+        hints: const [],
+        createdAt: DateTime.now(),
+      ),
+    );
+    expect(await deletion, isTrue);
+    expect(await ending, isFalse);
+    expect(cubit.state.failure, RealtimeCallFailureKind.stopUnconfirmed);
+    expect(await cubit.endCall(), isFalse);
+    client.connectComplete.complete();
+    await starting;
+    await _flush();
+    await cubit.close();
+    await client.dispose();
+  });
+
+  test('遅延接続後の再停止に失敗しても端末封止を維持する', () async {
+    final client = _DelayedConnectClient(
+      blockFirstClose: false,
+      failSecondClose: true,
+    );
+    final history = _History([]);
+    final cubit = _createCubit(client, history, _Feedback());
+    final starting = cubit.startCall();
+    await _flush();
+    expect(await cubit.prepareHistoryDeletion(), isTrue);
+    await _flush();
+    client.connectComplete.complete();
+    await starting;
+    await _flush();
+    expect(client.closeCount, 2);
+    expect(client.upstreamConnected, isTrue);
+    expect(cubit.state.failure, RealtimeCallFailureKind.stopUnconfirmed);
+    client.transcript('遅延発話');
+    await cubit.startCall();
+    await _flush();
+    expect(history.saved, isEmpty);
+    expect(client.connectCount, 1);
+    await cubit.close();
+    await client.dispose();
+  });
+
+  test('Cubit破棄後に遅延接続が成立しても再停止する', () async {
+    final client = _DelayedConnectClient(blockFirstClose: false);
+    final history = _History([]);
+    final cubit = _createCubit(client, history, _Feedback());
+    final starting = cubit.startCall();
+    await _flush();
+    expect(await cubit.prepareHistoryDeletion(), isTrue);
+    await _flush();
+    await cubit.close();
+    final closeCount = client.closeCount;
+    client.connectComplete.complete();
+    await starting;
+    await _flush();
+    expect(client.closeCount, closeCount + 1);
+    expect(client.upstreamConnected, isFalse);
+    expect(history.saved, isEmpty);
+    await client.dispose();
+  });
 }
 
 Future<void> _flush() => Future<void>.delayed(Duration.zero);
@@ -294,6 +458,40 @@ class _Client implements RealtimeCallClient {
   Future<void> sendAudio(Uint8List bytes) async {}
 
   Future<void> dispose() => _events.close();
+}
+
+class _DelayedConnectClient extends _Client {
+  _DelayedConnectClient({
+    required this.blockFirstClose,
+    this.failConnect = false,
+    this.failSecondClose = false,
+  });
+
+  final bool blockFirstClose;
+  final bool failConnect;
+  final bool failSecondClose;
+  final connectComplete = Completer<void>();
+  final firstCloseComplete = Completer<void>();
+  bool upstreamConnected = false;
+
+  @override
+  Future<void> connect(RealtimeCallRequest request) async {
+    connectCount++;
+    await connectComplete.future;
+    upstreamConnected = true;
+    if (failConnect) throw StateError('接続失敗');
+    _events.add(const RealtimeCallConnected());
+  }
+
+  @override
+  Future<void> close() async {
+    closeCount++;
+    if (blockFirstClose && closeCount == 1) {
+      await firstCloseComplete.future;
+    }
+    if (failSecondClose && closeCount == 2) throw StateError('再停止失敗');
+    upstreamConnected = false;
+  }
 }
 
 class _History implements CallHistoryRepository {
