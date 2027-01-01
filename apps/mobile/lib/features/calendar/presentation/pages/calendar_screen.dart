@@ -35,6 +35,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   bool _busy = false;
   bool _canGenerate = false;
   int _loadRevision = 0;
+  StreamSubscription<void>? _feedbackInvalidations;
 
   @override
   void initState() {
@@ -42,7 +43,27 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final today = DateTime.now();
     _month = DateTime(today.year, today.month);
     _selectedDate = DateTime(today.year, today.month, today.day);
+    final repository = widget.repository;
+    if (repository is DailyFeedbackInvalidation) {
+      final invalidation = repository as DailyFeedbackInvalidation;
+      _feedbackInvalidations = invalidation.dailyFeedbackInvalidations.listen((
+        _,
+      ) {
+        if (!mounted) return;
+        setState(() {
+          _entries = const {};
+          _loadRevision++;
+        });
+        unawaited(_loadMonth());
+      });
+    }
     unawaited(_loadMonth());
+  }
+
+  @override
+  void dispose() {
+    _feedbackInvalidations?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadMonth() async {
@@ -106,6 +127,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       _busy = true;
       _failure = null;
     });
+    final revision = _loadRevision;
     try {
       final feedback = await repository.generateChatForDay(
         date: _selectedDate,
@@ -120,7 +142,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
           _selectedDate.day + 1,
         ),
       );
-      if (!mounted) return;
+      if (!mounted || revision != _loadRevision) return;
       setState(() {
         _entries = {
           ..._entries,

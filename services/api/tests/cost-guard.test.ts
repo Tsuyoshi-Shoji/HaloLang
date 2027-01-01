@@ -13,6 +13,7 @@ import {
 import { CostGuardSwitches } from '../src/integrations/cost-guard-switches.js';
 import { callRetentionGateKey } from '../src/integrations/cost-guard-call-retention.js';
 import { CostGuardNotifications } from '../src/integrations/cost-guard-notifications.js';
+import { QwenSettlementJob } from '../src/integrations/qwen-settlement-job.js';
 import { DynamoCostGuardStore, MemoryCostGuardStore } from '../src/repositories/cost-guard-store.js';
 
 async function fixture(initial = Date.UTC(2026, 11, 15, 12)) {
@@ -742,8 +743,12 @@ describe('通話の予約・精算・期限回収', () => {
     const send = vi.fn(async () => {});
     const notifications = new CostGuardNotifications(f.store, { send }, () => f.now);
     const noticeId = `settlement:${active.reservationId}:month-boundary`;
-    await notifications.deliver(noticeId);
-    await notifications.deliver(noticeId);
+    const read = vi.fn(async () => null);
+    const job = new QwenSettlementJob(f.calls, notifications, 1, read);
+    expect(await job.run(active.device, active.reservationId)).toBe('manual');
+    expect(await job.run(active.device, active.reservationId)).toBe('manual');
+    expect(read).not.toHaveBeenCalled();
+    expect(await f.calls.getReservation(active.device, active.reservationId)).toEqual(pending);
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(
       'email', expect.objectContaining({ code: 'callSettlementPending', severity: 'critical' }),

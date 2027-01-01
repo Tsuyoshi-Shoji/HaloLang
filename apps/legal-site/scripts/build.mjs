@@ -1,4 +1,4 @@
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { readFile, mkdir, readdir, writeFile } from 'node:fs/promises';
 import console from 'node:console';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
@@ -11,6 +11,14 @@ const draftMarkers =
   /草案|未承認|開発検証用|一般公開用ではありません|Draft|unapproved|development testing|not a public-release|未经批准|仅供开发测试|초안|미승인|개발 테스트 전용/i;
 const unresolvedMarkers =
   /未確定|準備中|確認中|公開前に確認|未実装|未検証|未完了|not been confirmed|not confirmed|not yet confirmed|will confirm|pending review|under legal review|not configured|not complete|not finalized|not implemented|not tested|not verified|must be (?:added|confirmed)|尚未确定|尚未确认|尚待确认|尚未配置|尚未完成|尚未实现|尚未测试|未核验|仍在法律审核|正式发布前.*确认|확정되지 않았|확인 중|검토 중|설정되지 않았|완료되지 않았|미구현|미검증|공개 전에 확인/i;
+
+// メール専用版の原本では旧フォームの受付案内を残さない。公開前の目視照合も行う。
+const contactFormMarkers =
+  /(?<!プラット)フォーム|\b(?:contact|public|web|support|request|inquiry|online|submission)[\s-]*forms?\b|\bforms?\s+or\s+e-?mails?\b|表单|表單|(?:문의|공개|웹|요청|접수)\s*(?:양식|폼)|양식이나\s*(?:이)?메일|\/v1\/(?:public\/contact|privacy-request-(?:codes|confirmations))\b/iu;
+
+// 請求コードの送付禁止は許容し、旧方式の発行・照合案内だけを検出する。
+const issuedCodeMarkers =
+  /アプリで発行した請求コード|\bin-app request code\b|\brequest code issued by the app\b|앱에서\s*발급한\s*요청\s*코드|应用发出的请求代码/iu;
 
 function escapeHtml(value) {
   return value
@@ -59,7 +67,8 @@ function isValidPublicEmail(value) {
     return false;
   }
   const [local, ...domainParts] = value.split('@');
-  if (!local || local.length > 64 || domainParts.length !== 1) return false;
+  if (!local || local.length > 64 || domainParts.length !== 1 ||
+      local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
   const domain = domainParts[0];
   return /^[A-Za-z0-9.!$'*+^_`{|}~-]+$/.test(local) &&
     domain.length <= 253 &&
@@ -199,15 +208,29 @@ function legalContent(text) {
   return `<article class="card"><pre class="legal-text">${escapeHtml(text)}</pre></article>`;
 }
 
+function emailInstructions(locale, publicSupportEmail) {
+  return `<p>${escapeHtml(locale.emailOnly)}</p>
+    ${publicEmailLink(locale, publicSupportEmail)}`;
+}
+
+function emailContent(locale, publicSupportEmail) {
+  return `${emailInstructions(locale, publicSupportEmail)}
+    <p>${escapeHtml(locale.contactDisclosure)}</p>`;
+}
+
 function deletionContent(locale, formUrl, publicSupportEmail) {
+  const contact = formUrl
+    ? `<p>${escapeHtml(locale.dataServer)}</p>
+       <p><a class="button-link" href="${escapeHtml(formUrl)}">${escapeHtml(locale.dataForm)}</a></p>
+       ${publicEmailLink(locale, publicSupportEmail)}`
+    : emailContent(locale, publicSupportEmail);
   return `<p>${escapeHtml(locale.dataIntro)}</p>
-    <section class="card"><p>${escapeHtml(locale.dataLocal)}</p><p>${escapeHtml(locale.dataServer)}</p>
-    <p><a class="button-link" href="${escapeHtml(formUrl)}">${escapeHtml(locale.dataForm)}</a></p>
-    ${publicEmailLink(locale, publicSupportEmail)}
+    <section class="card"><p>${escapeHtml(locale.dataLocal)}</p>${contact}
     <p>${escapeHtml(locale.dataSubscription)}</p></section>`;
 }
 
 function supportContent(formUrl, locale, publicSupportEmail) {
+  if (!formUrl) return emailContent(locale, publicSupportEmail);
   return `<p>問い合わせフォーム・案内・返信は日本語のみです。 / The form and replies are in Japanese only.</p>
     <p><a class="button-link" href="${escapeHtml(formUrl)}">問い合わせフォーム / Contact form</a></p>
     ${publicEmailLink(locale, publicSupportEmail)}`;
@@ -218,7 +241,7 @@ function contactContent(origin, locale, publicSupportEmail) {
     <p>個人情報の請求はコードなしでも受け付けます。端末のサーバー記録の照合には、アプリで発行したコードと発行元端末からの確認が必要です。コードなしで受付後に照合が必要になった場合は、コード付きで新たに送信してください。</p>
     <p>${escapeHtml(locale.contactDisclosure)}</p>
     ${publicEmailLink(locale, publicSupportEmail)}
-    <form id="contact-form" data-api-origin="${escapeHtml(origin)}"><fieldset>
+    <form id="contact-form" method="post" data-api-origin="${escapeHtml(origin)}"><fieldset disabled>
       <label>区分 <select name="category" required>
         <option value="">選択してください</option>
         <option value="bug">不具合</option><option value="subscription">購入・解約</option>
@@ -231,7 +254,7 @@ function contactContent(origin, locale, publicSupportEmail) {
       <label>請求コード（任意） <input name="requestCode" pattern="[A-Za-z0-9_-]{43}" autocomplete="off" disabled></label>
       <button type="submit">送信</button>
     </fieldset></form>
-    <p id="contact-status" role="status" aria-live="polite"></p>
+    <p id="contact-status" role="status" aria-live="polite">現在フォームは利用できません。${isValidPublicEmail(publicSupportEmail) ? '上記の公開メールアドレスにご相談ください。請求コード・会話本文・音声・購入証明は送らないでください。' : ''}</p>
     <script src="../../contact-form.js" defer></script>`;
 }
 
@@ -240,6 +263,7 @@ function validateProduction({
   legalVersionSource,
   currentVersion,
   approvedVersion,
+  emailOnly,
   contactFormUrl,
   contactApiOrigin,
   publicSupportEmail,
@@ -255,10 +279,10 @@ function validateProduction({
   if (!approvalMatch || approvalMatch[2] !== approvedVersion) {
     throw new Error('The app release gate must approve the same legal version before site deployment.');
   }
-  if (!isValidContactFormUrl(contactFormUrl)) {
+  if (!emailOnly && !isValidContactFormUrl(contactFormUrl)) {
     throw new Error('A valid HTTPS CONTACT_FORM_URL without query or fragment is required for production.');
   }
-  if (!isValidContactOrigin(contactApiOrigin)) {
+  if (!emailOnly && !isValidContactOrigin(contactApiOrigin)) {
     throw new Error('A valid HTTPS CONTACT_API_ORIGIN is required for production.');
   }
   for (const [file, text] of legalTexts) {
@@ -270,6 +294,12 @@ function validateProduction({
     }
     if (unresolvedMarkers.test(text)) {
       throw new Error(`${file} still contains an unresolved publication detail.`);
+    }
+    if (emailOnly) {
+      const normalized = text.normalize('NFKC').replace(/\s+/gu, ' ');
+      if (contactFormMarkers.test(normalized) || issuedCodeMarkers.test(normalized)) {
+        throw new Error(`${file} にフォームまたは請求コード発行の案内が残っています。CONTACT_MODE=email の原本を確認してください。`);
+      }
     }
   }
   if (!isValidPublicEmail(publicSupportEmail)) {
@@ -283,6 +313,9 @@ function validateProduction({
 export async function buildSite({
   outputDirectory,
   mode = 'preview',
+  contactMode = 'form',
+  publicSupportEmailVerified = false,
+  contactFormVerified = false,
   contactFormUrl = '',
   contactApiOrigin = '',
   publicSupportEmail = '',
@@ -294,6 +327,15 @@ export async function buildSite({
     throw new Error(`Unsupported build mode: ${mode}`);
   }
   const output = resolve(outputDirectory ?? join(rootDirectory, 'apps/legal-site/_site'));
+  if (!['form', 'email'].includes(contactMode)) throw new Error('Invalid CONTACT_MODE.');
+  const emailOnly = contactMode === 'email';
+  if (emailOnly && (contactFormUrl || contactApiOrigin)) {
+    throw new Error('CONTACT_MODE=email requires empty CONTACT_FORM_URL and CONTACT_API_ORIGIN.');
+  }
+  if (emailOnly && !isValidPublicEmail(publicSupportEmail)) {
+    throw new Error('CONTACT_MODE=email requires a valid PUBLIC_SUPPORT_EMAIL.');
+  }
+  const formUrl = emailOnly ? null : contactFormUrl || '../../ja/contact/index.html';
   const appLegalDir = join(rootDirectory, 'apps/mobile/assets/legal');
   const siteLegalDir = join(rootDirectory, 'apps/legal-site/legal-documents');
   const versionFile = join(
@@ -336,16 +378,26 @@ export async function buildSite({
       legalVersionSource,
       currentVersion,
       approvedVersion: approvedLegalVersion,
+      emailOnly,
       contactFormUrl,
       contactApiOrigin,
       publicSupportEmail,
       operatorPublicName,
     });
+    if (emailOnly && publicSupportEmailVerified !== true) {
+      throw new Error('Production requires PUBLIC_SUPPORT_EMAIL_VERIFIED=true.');
+    }
+    if (!emailOnly && contactFormVerified !== true) {
+      throw new Error('Production requires CONTACT_FORM_VERIFIED=true.');
+    }
   }
   const preview = mode === 'preview';
   const legalByKey = new Map(legalTexts);
 
   await mkdir(output, { recursive: true });
+  if (emailOnly && (await readdir(output)).includes('contact-form.js')) {
+    throw new Error('Use a clean output directory without contact-form.js for email-only builds.');
+  }
   await writeFile(
     join(output, 'index.html'),
     renderRootPage({ preview, operatorPublicName }),
@@ -356,31 +408,33 @@ export async function buildSite({
     await readFile(join(rootDirectory, 'apps/legal-site/site.css'), 'utf8'),
     'utf8',
   );
-  await writeFile(
-    join(output, 'contact-form.js'),
-    await readFile(join(rootDirectory, 'apps/legal-site/contact-form.js'), 'utf8'),
-    'utf8',
-  );
+  if (!emailOnly) {
+    await writeFile(
+      join(output, 'contact-form.js'),
+      await readFile(join(rootDirectory, 'apps/legal-site/contact-form.js'), 'utf8'),
+      'utf8',
+    );
+  }
 
   for (const localeCode of localeOrder) {
     const locale = locales[localeCode];
     const base = join(output, localeCode);
+    // 原本文はアプリと同じ状態に保ち、連絡先は記事の外に表示する。
+    const legalPage = (kind) =>
+      legalContent(legalByKey.get(`${kind}_${localeCode}.txt`)) +
+      (emailOnly ? emailInstructions(locale, publicSupportEmail) : '');
     const pages = [
       ['home', locale.homeTitle, homeContent(locale)],
-      ['privacy', locale.privacy, legalContent(legalByKey.get(`privacy_${localeCode}.txt`))],
-      [
-        'website-privacy',
-        locale.websitePrivacy,
-        legalContent(legalByKey.get(`website_privacy_${localeCode}.txt`)),
-      ],
-      ['terms', locale.terms, legalContent(legalByKey.get(`terms_${localeCode}.txt`))],
-      ['commerce', locale.commerce, legalContent(legalByKey.get(`commerce_${localeCode}.txt`))],
+      ['privacy', locale.privacy, legalPage('privacy')],
+      ['website-privacy', locale.websitePrivacy, legalPage('website_privacy')],
+      ['terms', locale.terms, legalPage('terms')],
+      ['commerce', locale.commerce, legalPage('commerce')],
       [
         'deletion',
         locale.deletion,
         deletionContent(
           locale,
-          contactFormUrl || '../../ja/contact/index.html',
+          formUrl,
           publicSupportEmail,
         ),
       ],
@@ -388,13 +442,15 @@ export async function buildSite({
         'support',
         locale.support,
         supportContent(
-          contactFormUrl || '../../ja/contact/index.html',
+          formUrl,
           locale,
           publicSupportEmail,
         ),
       ],
       ...(localeCode === 'ja'
-        ? [['contact', 'お問い合わせ', contactContent(contactApiOrigin, locale, publicSupportEmail)]]
+        ? [['contact', 'お問い合わせ', emailOnly
+            ? emailContent(locale, publicSupportEmail)
+            : contactContent(contactApiOrigin, locale, publicSupportEmail)]]
         : []),
     ];
     for (const [page, title, content] of pages) {
@@ -436,6 +492,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     const result = await buildSite({
       ...readArguments(process.argv.slice(2)),
+      contactMode: process.env.CONTACT_MODE || 'form',
+      publicSupportEmailVerified: process.env.PUBLIC_SUPPORT_EMAIL_VERIFIED === 'true',
+      contactFormVerified: process.env.CONTACT_FORM_VERIFIED === 'true',
       contactFormUrl: process.env.CONTACT_FORM_URL ?? '',
       contactApiOrigin: process.env.CONTACT_API_ORIGIN ?? '',
       publicSupportEmail: process.env.PUBLIC_SUPPORT_EMAIL ?? '',

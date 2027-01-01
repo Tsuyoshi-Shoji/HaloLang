@@ -9,6 +9,10 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get supportEmailInstructions =>
+      '如需帮助或咨询个人信息请求流程，请用日语联系以下邮箱。请勿发送对话内容、音频、购买凭证、请求代码、设备 ID、密码或认证凭据。仅发送邮件无法完成身份验证或数据删除。';
+
+  @override
   String get privacyRequestTitle => '咨询与个人信息请求';
 
   @override
@@ -564,10 +568,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mockDeleteConversation => '删除此对话';
 
   @override
-  String get chatDeleteConfirmation => '将删除此对话及其中的所有消息。';
+  String get chatDeleteConfirmation => '将删除此对话及消息，并删除所有日期的聊天和通话每日回顾，包括其他对话的回顾。';
 
   @override
-  String get chatDeleteFailed => '无法删除对话。';
+  String get chatDeleteFailed => '未能完成删除。请重新打开应用检查，如果对话仍在，请再次删除。';
 
   @override
   String get chatDataSharingTitle => '关于分享聊天内容';
@@ -643,6 +647,10 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get videoCallQwenValidationNotice =>
       '这是验证用通话。麦克风开启时，音频会经由 PC 上的验证中继发送至 Alibaba Cloud Model Studio（Qwen Realtime，新加坡），并自动检测发言结束。静音会停止发送音频。系统使用 OpenAI Moderation 检查 Qwen 的输入转写，仅在检查通过后生成回复。AI 回复文本也会在播放前接受检查，之后才播放完整回复音频。HaloLang 中继不保存音频和对话内容（各服务的处理遵循其各自条款）。你的同意会保存在此设备上；如果重要内容发生变化，我们会再次征求同意。';
+
+  @override
+  String get videoCallClosedTestNotice =>
+      '这是封闭测试通话。麦克风开启时，音频经 HaloLang 中继发送至 Alibaba Cloud Model Studio（Qwen Realtime，新加坡）。OpenAI Moderation 检查输入转写和 AI 回复文本，仅播放通过检查的回复。静音会停止发送音频。同意记录和通话历史保存在本设备上。';
 
   @override
   String get videoCallOnDeviceNotice =>
@@ -897,7 +905,8 @@ class AppLocalizationsZh extends AppLocalizations {
       '为了生成 AI 回复，HaloLang 会将你的消息和对话上下文发送给 OpenAI。HaloLang 会在服务器上限时保存近期对话上下文，以便生成后续回复。你的同意会保存在此设备上；如果告知内容发生重大变化，我们会再次征求同意。';
 
   @override
-  String get chatServerDeleteConfirmation => '从此设备和服务器删除此对话及其消息。';
+  String get chatServerDeleteConfirmation =>
+      '从此设备和服务器删除此对话及消息，并删除所有日期的聊天和通话每日回顾，包括其他对话的回顾。';
 
   @override
   String get chatHistorySavedOnServer =>
@@ -1374,7 +1383,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get learningRecordsDescription =>
-      '记录在 Standard / Premium 的职业场景聊天中练习过的场景、词汇和反馈提示次数。Free 套餐不会新增记录，但可以查看和删除已有记录。不保存会话正文。记录自最后一次使用起 1 年后自动删除。删除聊天记录不会删除学习记录，请在此处删除。删除账号时学习记录也会被删除。';
+      '记录在 Standard / Premium 的职业场景聊天中练习过的场景、词汇和反馈提示次数。Free 套餐不会新增记录，但可以查看和删除已有记录。不保存会话正文。记录自最后一次使用起180天后自动删除。删除聊天记录不会删除学习记录，请在此处删除。';
 
   @override
   String get learningRecordsEmpty => '还没有学习记录。在商务会话中选择职业场景练习后，会记录在这里。';
@@ -1472,6 +1481,9 @@ class AppLocalizationsZh extends AppLocalizations {
       'HaloLang 的 AI 对话功能会将您输入的内容发送到外部 AI 服务进行处理。HaloLang 不会将发送的内容用于训练或质量改进。外部 AI 服务如何处理这些内容，请查看隐私政策。';
 
   @override
+  String get externalAiConsentSessionNotice => '即使您已同意，应用重新启动时也会再次确认您的同意。';
+
+  @override
   String get externalAiConsentChatTitle => '聊天';
 
   @override
@@ -1520,6 +1532,44 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get externalAiConsentOpen => '查看外部 AI 处理说明';
+
+  @override
+  String get settingExternalAiConsent => '外部 AI 处理同意';
+
+  @override
+  String get externalAiConsentSettingsTitle => '外部 AI 处理同意';
+
+  @override
+  String get externalAiConsentSettingsDescription =>
+      '您可以在此查看或撤回对外部 AI 处理的同意。撤回后，聊天、通话和回顾等功能将停止今后的外部 AI 请求。已发送的内容可能无法收回。设备上的聊天记录和回顾结果会保留，直到您删除或达到保存期限。';
+
+  @override
+  String get externalAiConsentStatusHeading => '当前同意状态';
+
+  @override
+  String get externalAiConsentStatusAccepted => '已同意';
+
+  @override
+  String get externalAiConsentStatusDeclined => '未同意';
+
+  @override
+  String get externalAiConsentStatusNotAnswered => '尚未回答';
+
+  @override
+  String get externalAiConsentStatusReconsentRequired => '请重新确认您对外部 AI 处理的同意。';
+
+  @override
+  String get externalAiConsentSettingsLoadFailed =>
+      '无法确认同意状态。请重试。无法确认状态时，不会允许向外部 AI 发送数据。';
+
+  @override
+  String get externalAiConsentSettingsRetry => '重新确认状态';
+
+  @override
+  String get externalAiConsentWithdraw => '撤回外部 AI 处理同意';
+
+  @override
+  String get externalAiConsentWithdrawn => '已撤回同意。今后将停止向外部 AI 发送数据。';
 
   @override
   String get chatExternalAiConsentRequired => '要使用聊天，需要同意由外部 AI 进行处理。';
@@ -1533,6 +1583,10 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   AppLocalizationsZhHans() : super('zh_Hans');
 
   @override
+  String get supportEmailInstructions =>
+      '如需帮助或咨询个人信息请求流程，请用日语联系以下邮箱。请勿发送对话内容、音频、购买凭证、请求代码、设备 ID、密码或认证凭据。仅发送邮件无法完成身份验证或数据删除。';
+
+  @override
   String get privacyRequestTitle => '咨询与个人信息请求';
 
   @override
@@ -2088,10 +2142,10 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get mockDeleteConversation => '删除此对话';
 
   @override
-  String get chatDeleteConfirmation => '将删除此对话及其中的所有消息。';
+  String get chatDeleteConfirmation => '将删除此对话及消息，并删除所有日期的聊天和通话每日回顾，包括其他对话的回顾。';
 
   @override
-  String get chatDeleteFailed => '无法删除对话。';
+  String get chatDeleteFailed => '未能完成删除。请重新打开应用检查，如果对话仍在，请再次删除。';
 
   @override
   String get chatDataSharingTitle => '关于分享聊天内容';
@@ -2167,6 +2221,10 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   @override
   String get videoCallQwenValidationNotice =>
       '这是验证用通话。麦克风开启时，音频会经由 PC 上的验证中继发送至 Alibaba Cloud Model Studio（Qwen Realtime，新加坡），并自动检测发言结束。静音会停止发送音频。系统使用 OpenAI Moderation 检查 Qwen 的输入转写，仅在检查通过后生成回复。AI 回复文本也会在播放前接受检查，之后才播放完整回复音频。HaloLang 中继不保存音频和对话内容（各服务的处理遵循其各自条款）。你的同意会保存在此设备上；如果重要内容发生变化，我们会再次征求同意。';
+
+  @override
+  String get videoCallClosedTestNotice =>
+      '这是封闭测试通话。麦克风开启时，音频经 HaloLang 中继发送至 Alibaba Cloud Model Studio（Qwen Realtime，新加坡）。OpenAI Moderation 检查输入转写和 AI 回复文本，仅播放通过检查的回复。静音会停止发送音频。同意记录和通话历史保存在本设备上。';
 
   @override
   String get videoCallOnDeviceNotice =>
@@ -2421,7 +2479,8 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
       '为了生成 AI 回复，HaloLang 会将你的消息和对话上下文发送给 OpenAI。HaloLang 会在服务器上限时保存近期对话上下文，以便生成后续回复。你的同意会保存在此设备上；如果告知内容发生重大变化，我们会再次征求同意。';
 
   @override
-  String get chatServerDeleteConfirmation => '从此设备和服务器删除此对话及其消息。';
+  String get chatServerDeleteConfirmation =>
+      '从此设备和服务器删除此对话及消息，并删除所有日期的聊天和通话每日回顾，包括其他对话的回顾。';
 
   @override
   String get chatHistorySavedOnServer =>
@@ -2898,7 +2957,7 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get learningRecordsDescription =>
-      '记录在 Standard / Premium 的职业场景聊天中练习过的场景、词汇和反馈提示次数。Free 套餐不会新增记录，但可以查看和删除已有记录。不保存会话正文。记录自最后一次使用起 1 年后自动删除。删除聊天记录不会删除学习记录，请在此处删除。删除账号时学习记录也会被删除。';
+      '记录在 Standard / Premium 的职业场景聊天中练习过的场景、词汇和反馈提示次数。Free 套餐不会新增记录，但可以查看和删除已有记录。不保存会话正文。记录自最后一次使用起180天后自动删除。删除聊天记录不会删除学习记录，请在此处删除。';
 
   @override
   String get learningRecordsEmpty => '还没有学习记录。在商务会话中选择职业场景练习后，会记录在这里。';
@@ -2996,6 +3055,9 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
       'HaloLang 的 AI 对话功能会将您输入的内容发送到外部 AI 服务进行处理。HaloLang 不会将发送的内容用于训练或质量改进。外部 AI 服务如何处理这些内容，请查看隐私政策。';
 
   @override
+  String get externalAiConsentSessionNotice => '即使您已同意，应用重新启动时也会再次确认您的同意。';
+
+  @override
   String get externalAiConsentChatTitle => '聊天';
 
   @override
@@ -3044,6 +3106,44 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get externalAiConsentOpen => '查看外部 AI 处理说明';
+
+  @override
+  String get settingExternalAiConsent => '外部 AI 处理同意';
+
+  @override
+  String get externalAiConsentSettingsTitle => '外部 AI 处理同意';
+
+  @override
+  String get externalAiConsentSettingsDescription =>
+      '您可以在此查看或撤回对外部 AI 处理的同意。撤回后，聊天、通话和回顾等功能将停止今后的外部 AI 请求。已发送的内容可能无法收回。设备上的聊天记录和回顾结果会保留，直到您删除或达到保存期限。';
+
+  @override
+  String get externalAiConsentStatusHeading => '当前同意状态';
+
+  @override
+  String get externalAiConsentStatusAccepted => '已同意';
+
+  @override
+  String get externalAiConsentStatusDeclined => '未同意';
+
+  @override
+  String get externalAiConsentStatusNotAnswered => '尚未回答';
+
+  @override
+  String get externalAiConsentStatusReconsentRequired => '请重新确认您对外部 AI 处理的同意。';
+
+  @override
+  String get externalAiConsentSettingsLoadFailed =>
+      '无法确认同意状态。请重试。无法确认状态时，不会允许向外部 AI 发送数据。';
+
+  @override
+  String get externalAiConsentSettingsRetry => '重新确认状态';
+
+  @override
+  String get externalAiConsentWithdraw => '撤回外部 AI 处理同意';
+
+  @override
+  String get externalAiConsentWithdrawn => '已撤回同意。今后将停止向外部 AI 发送数据。';
 
   @override
   String get chatExternalAiConsentRequired => '要使用聊天，需要同意由外部 AI 进行处理。';

@@ -25,6 +25,7 @@ class DriftChatSessionRepository
   final Future<void> Function()? _rotateKey;
   final _conversations = <String, ChatConversation>{};
   final _pendingWrites = <String>{};
+  final _individuallyDeletedIds = <String>{};
   final _changes = StreamController<List<ChatConversation>>.broadcast(
     sync: true,
   );
@@ -37,7 +38,9 @@ class DriftChatSessionRepository
     _conversations.clear();
     for (final (conversation, messages) in rows) {
       final restored = _restore(conversation, messages);
-      if (restored != null && _isRetained(restored, now)) {
+      if (restored != null &&
+          !_individuallyDeletedIds.contains(restored.id) &&
+          _isRetained(restored, now)) {
         _conversations[restored.id] = restored;
       }
     }
@@ -70,6 +73,7 @@ class DriftChatSessionRepository
 
   @override
   void saveConversation(ChatConversation conversation) {
+    if (_individuallyDeletedIds.contains(conversation.id)) return;
     _conversations[conversation.id] = conversation;
     _changes.add(getConversations());
     if (_pendingWrites.add(conversation.id)) {
@@ -117,10 +121,18 @@ class DriftChatSessionRepository
 
   @override
   Future<bool> removeConversation(String id) async {
+    _database.beginIndividualHistoryDeletion(id);
+    final persisted = Future<void>.sync(
+      () => _database.persistIndividualHistoryDeletion(id),
+    ).then((_) => true, onError: (Object _) => false);
     _pendingWrites.remove(id);
-    final removed = _conversations.remove(id) != null;
+    final removed =
+        _conversations.remove(id) != null ||
+        _individuallyDeletedIds.contains(id);
+    _individuallyDeletedIds.add(id);
     final deletion = _enqueueChecked(() async {
-      await _database.deleteConversation(id);
+      if (!await persisted) throw StateError('deletion_intent_not_saved');
+      await _database.deleteIndividualHistoryAndDailyFeedback(id);
     });
     if (removed) _changes.add(getConversations());
     await deletion;

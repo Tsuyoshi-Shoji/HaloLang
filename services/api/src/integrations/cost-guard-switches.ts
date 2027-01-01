@@ -11,7 +11,7 @@ export type GuardSwitchState = 'on' | 'off' | 'newDevicesOnly';
 export type GuardStopCode =
   | 'manual' | 'freeDailyCost' | 'monthlyCost' | 'dailyCost'
   | 'aiFailure' | 'safetyFailure' | 'callUnitCost' | 'tokenIssuance'
-  | 'purchaseFailure' | 'adminAbsence' | 'securityIncident';
+  | 'purchaseFailure' | 'adminAbsence' | 'securityIncident' | 'monitorLost';
 export type GuardStopCause = {
   readonly id: string;
   readonly code: GuardStopCode;
@@ -38,7 +38,7 @@ const eventKey = (feature: GuardFeature, id: string): GuardKey => ({
 });
 const codes = new Set<GuardStopCode>([
   'manual', 'freeDailyCost', 'monthlyCost', 'dailyCost', 'aiFailure', 'safetyFailure',
-  'callUnitCost', 'tokenIssuance', 'purchaseFailure', 'adminAbsence', 'securityIncident',
+  'callUnitCost', 'tokenIssuance', 'purchaseFailure', 'adminAbsence', 'securityIncident', 'monitorLost',
 ]);
 
 function validSalesActivity(activity: SalesActivity | undefined, now: number): number {
@@ -179,6 +179,8 @@ export class CostGuardSwitches {
     return this.store.transact(async (tx) => {
       const current = decode(feature, await tx.get<SwitchItem>(key(feature)));
       if (current.state !== expectedState || current.revision !== expectedRevision) throw guardConflict();
+      // 根拠と監視復旧の確認を伴う解除手順が未実装のため停止原因を消せない。
+      if (current.causes.some((cause) => cause.code === 'monitorLost')) throw guardUnavailable();
       if (current.revision !== null && ((state === 'on' && current.state !== 'on') ||
           (state === 'newDevicesOnly' && current.state === 'off')) && reason !== 'recovery') {
         throw guardUnavailable();

@@ -1,6 +1,22 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { RealtimeCallControl } from '../src/integrations/realtime-call-control.js';
 import { loadPersonaConfig } from '../src/integrations/persona-config.js';
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('実送信の既定構成では開始を拒否し、既存通話の停止は維持する', async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
+  vi.stubGlobal('fetch', request);
+  const control = new RealtimeCallControl('test-only');
+  await expect(control.createProbeCall('v=0\r\n')).rejects.toThrow('ZDR確認が未受入');
+  expect(request).not.toHaveBeenCalled();
+  await control.hangup('rtc_test');
+  expect(request).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledWith(
+    'https://api.openai.com/v1/realtime/calls/rtc_test/hangup',
+    expect.objectContaining({ method: 'POST' }),
+  );
+});
 
 it('SDP 応答が不正でも発行済みの通話をサーバーから停止する', async () => {
   const request = vi.fn<typeof fetch>()

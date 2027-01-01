@@ -1,4 +1,4 @@
-/* global document, HTMLFormElement, HTMLElement, HTMLSelectElement, HTMLInputElement, HTMLButtonElement, HTMLFieldSetElement, FormData, crypto, fetch */
+/* global document, HTMLFormElement, HTMLElement, HTMLSelectElement, HTMLInputElement, HTMLButtonElement, HTMLFieldSetElement, FormData, crypto, fetch, AbortSignal */
 (() => {
   const form = document.querySelector('#contact-form');
   if (!(form instanceof HTMLFormElement)) return;
@@ -12,6 +12,10 @@
       !(replyTo instanceof HTMLInputElement) || !(code instanceof HTMLInputElement) ||
       !(submit instanceof HTMLButtonElement) || !(fieldset instanceof HTMLFieldSetElement)) return;
 
+  const unavailable = status.textContent;
+  const origin = form.dataset.apiOrigin;
+  if (!origin || typeof globalThis.crypto?.randomUUID !== 'function' ||
+      typeof globalThis.AbortSignal?.timeout !== 'function' || typeof fetch !== 'function') return;
   let lastInput = '';
   let key = '';
   category.addEventListener('change', () => {
@@ -21,11 +25,7 @@
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const origin = form.dataset.apiOrigin;
-    if (!origin) {
-      status.textContent = '現在、問い合わせフォームは利用できません。';
-      return;
-    }
+    if (fieldset.disabled) return;
     const data = new FormData(form);
     const body = JSON.stringify({
       category: data.get('category'),
@@ -48,6 +48,8 @@
         body,
         credentials: 'omit',
         cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
       });
       if (result.status === 202) {
         const accepted = await result.json();
@@ -61,6 +63,8 @@
         replyTo.required = false;
         lastInput = '';
         key = '';
+      } else if ([404, 503].includes(result.status)) {
+        status.textContent = unavailable;
       } else if (result.status === 429 || result.status === 403) {
         status.textContent = '送信が制限されています。時間を置いて再送してください。';
       } else if (result.status === 400 || result.status === 413) {
@@ -77,4 +81,7 @@
       fieldset.disabled = false;
     }
   });
+  // 初期化失敗時にブラウザー標準のフォーム送信へ切り替わらないようにする。
+  status.textContent = '';
+  fieldset.disabled = false;
 })();

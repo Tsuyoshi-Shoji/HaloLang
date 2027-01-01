@@ -3,6 +3,20 @@ Transform: AWS::Serverless-2016-10-31
 Description: HaloLang 商用チャット API
 
 Parameters:
+  ClosedTestPermitSecretArn:
+    Type: String
+    Default: ''
+    Description: 検証用の通話開始許可専用シークレットのARN。中継には公開鍵のみを渡す。
+  EnableClosedTestCallRoutes:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: 検証用の開始許可・状態照会・停止経路。通話権限は別途サーバーで検証する。
+  EnableClosedTestFreePlan:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: 検証スタックでのみ、課金未導入の認証済みAndroid端末に無料チャットのプラン照会を許可
   OpenAiSecretArn:
     Type: String
   OpenAiSecretRevision:
@@ -90,6 +104,12 @@ Parameters:
     MaxValue: 100
 
 Conditions:
+  HasClosedTestCallRoutes: !And
+    - !Condition ClosedTestFreePlan
+    - !Equals [!Ref EnableClosedTestCallRoutes, 'true']
+  ClosedTestFreePlan: !And
+    - !Equals [!Ref 'AWS::StackName', 'halolang-validation-api']
+    - !Equals [!Ref EnableClosedTestFreePlan, 'true']
   HasStoreBilling: !Not [!Equals [!Ref StoreBillingSecretArn, '']]
   HasPlanChangeIntentTtl: !Not [!Equals [!Ref PlanChangeIntentTtlMs, '']]
   HasCostGuardAdmin: !Equals [!Ref EnableCostGuardAdmin, 'true']
@@ -118,6 +138,29 @@ Conditions:
     - !Equals [!Ref EnableCallLowReasoningExperiment, 'true']
 
 Rules:
+  ClosedTestCallConfiguration:
+    RuleCondition: !Equals [!Ref EnableClosedTestCallRoutes, 'true']
+    Assertions:
+      - Assert: !And
+          - !Equals [!Ref EnableClosedTestFreePlan, 'true']
+          - !Not [!Equals [!Ref ClosedTestPermitSecretArn, '']]
+          - !Not [!Equals [!Ref ClosedTestPermitSecretArn, !Ref DeviceTokenSecretArn]]
+          - !Not [!Equals [!Ref ClosedTestPermitSecretArn, !Ref IdempotencySecretArn]]
+          - !Not [!Equals [!Ref ClosedTestPermitSecretArn, !Ref OpenAiSecretArn]]
+          - !Not [!Equals [!Ref ClosedTestPermitSecretArn, !Ref PlayIntegritySecretArn]]
+        AssertDescription: 通話経路は専用の開始許可シークレットを持つ課金無効の検証構成に限定します。
+  ClosedTestConfiguration:
+    RuleCondition: !Equals [!Ref EnableClosedTestFreePlan, 'true']
+    Assertions:
+      - Assert: !And
+          - !Equals [!Ref 'AWS::StackName', 'halolang-validation-api']
+          - !Equals [!Ref CalibratedCallCost, 'disabled']
+          - !Equals [!Ref GooglePlayPackageName, 'app.halolang.mobile']
+          - !Not [!Equals [!Ref PlayIntegrityCertDigests, '']]
+          - !Not [!Equals [!Ref CalibratedFreeChatCost, 'disabled']]
+          - !Equals [!Ref StoreBillingSecretArn, '']
+          - !Equals [!Ref ValidationUnlimitedChatSubject, '']
+        AssertDescription: 無料検証は検証スタック専用です。Play署名証明書と原価設定を指定し、旧通話・課金・無制限設定は無効にしてください。
   # Lambda は端末証明の検証器が1つもないと起動しないため、デプロイ前に拒否する。
   DeviceAttestationConfigured:
     Assertions:
@@ -695,6 +738,9 @@ Resources:
           PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON: !If [HasPlayIntegrity, !Sub '{{resolve:secretsmanager:${PlayIntegritySecretArn}:SecretString}}', !Ref 'AWS::NoValue']
           PLAY_INTEGRITY_CERT_DIGESTS: !If [HasPlayIntegrityCertDigests, !Ref PlayIntegrityCertDigests, !Ref 'AWS::NoValue']
           CALIBRATED_FREE_CHAT_COST: !Ref CalibratedFreeChatCost
+          CLOSED_TEST_FREE_PLAN: !If [ClosedTestFreePlan, 'true', 'false']
+          CLOSED_TEST_CALL_ROUTES: !If [HasClosedTestCallRoutes, 'true', 'false']
+          CLOSED_TEST_PERMIT_SECRET: !If [HasClosedTestCallRoutes, !Sub '{{resolve:secretsmanager:${ClosedTestPermitSecretArn}:SecretString}}', !Ref 'AWS::NoValue']
           CALIBRATED_CALL_COST: !Ref CalibratedCallCost
           VALIDATION_UNLIMITED_CHAT_SUBJECT: !If [HasValidationUnlimitedChatSubject, !Ref ValidationUnlimitedChatSubject, !Ref 'AWS::NoValue']
           CALL_TIMING_DIAGNOSTICS: !If [HasCallTimingDiagnostics, 'true', !Ref 'AWS::NoValue']
@@ -730,7 +776,20 @@ Resources:
                 - dynamodb:ConditionCheckItem
                 - dynamodb:TransactWriteItems
               Resource: !GetAtt FeatureSwitchTable.Arn
-        # chat-api は停止スイッチを読むだけ。手動変更はオプションの管理 Lambda に限定する。
+        # 通話開始・停止マーカーだけ書き込みを許可する。停止スイッチの変更は禁止。
+        - !If
+          - HasClosedTestCallRoutes
+          - Statement:
+              - Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !GetAtt CostGuardTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys: ['COST_GUARD#START#*']
+              - Effect: Allow
+                Action: dynamodb:ConditionCheckItem
+                Resource: !GetAtt CostGuardTable.Arn
+          - !Ref 'AWS::NoValue'
         - Statement:
             - Effect: Allow
               Action:
@@ -1045,6 +1104,60 @@ Resources:
                 uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
                 responseTransferMode: STREAM
                 timeoutInMillis: 90000
+          /v1/calls/access: !If
+            - HasClosedTestCallRoutes
+            - get:
+                responses:
+                  '200': { description: 通話専用の利用権照会 }
+                x-amazon-apigateway-integration:
+                  type: aws_proxy
+                  httpMethod: POST
+                  uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                  responseTransferMode: STREAM
+            - !Ref 'AWS::NoValue'
+          /v1/calls/start-permits: !If
+            - HasClosedTestCallRoutes
+            - post:
+                responses:
+                  '200': { description: 通話開始許可 }
+                x-amazon-apigateway-integration:
+                  type: aws_proxy
+                  httpMethod: POST
+                  uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                  responseTransferMode: STREAM
+            - !Ref 'AWS::NoValue'
+          /v1/calls/{callId}/status: !If
+            - HasClosedTestCallRoutes
+            - parameters:
+                - name: callId
+                  in: path
+                  required: true
+                  schema: { type: string }
+              get:
+                responses:
+                  '200': { description: 停止・精算状態 }
+                x-amazon-apigateway-integration:
+                  type: aws_proxy
+                  httpMethod: POST
+                  uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                  responseTransferMode: STREAM
+            - !Ref 'AWS::NoValue'
+          /v1/calls/{callId}/stop: !If
+            - HasClosedTestCallRoutes
+            - parameters:
+                - name: callId
+                  in: path
+                  required: true
+                  schema: { type: string }
+              post:
+                responses:
+                  '200': { description: 停止要求 }
+                x-amazon-apigateway-integration:
+                  type: aws_proxy
+                  httpMethod: POST
+                  uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${ChatApiFunction.Arn}/response-streaming-invocations'
+                  responseTransferMode: STREAM
+            - !Ref 'AWS::NoValue'
           /v1/calls:
             post:
               responses:
@@ -1278,6 +1391,24 @@ Resources:
       FunctionName: !Ref ChatApiFunction
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ChatGateway}/api/POST/v1/chat/responses'
+
+  CallAccessGatewayInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasClosedTestCallRoutes
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ChatGateway}/api/GET/v1/calls/access'
+
+  CallStatusGatewayInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasClosedTestCallRoutes
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ChatGateway}/api/GET/v1/calls/*/status'
 
   CallGatewayInvokePermission:
     Type: AWS::Lambda::Permission

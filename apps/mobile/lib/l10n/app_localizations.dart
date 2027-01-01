@@ -103,6 +103,12 @@ abstract class AppLocalizations {
     Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans'),
   ];
 
+  /// メール専用窓口の用途と送付禁止事項
+  ///
+  /// In ja, this message translates to:
+  /// **'お問い合わせや個人情報の請求方法については、以下のアドレスに日本語でご連絡ください。会話本文、音声、購入証明、請求コード、端末ID、パスワード、認証情報は送らないでください。メールの送信だけでは本人確認や削除は完了しません。'**
+  String get supportEmailInstructions;
+
   /// 問い合わせと個人情報請求の画面タイトル
   ///
   /// In ja, this message translates to:
@@ -1108,13 +1114,13 @@ abstract class AppLocalizations {
   /// チャット会話を削除する前の確認文
   ///
   /// In ja, this message translates to:
-  /// **'この会話と、会話内のすべてのメッセージを削除します。'**
+  /// **'この会話とメッセージに加え、全日付のチャット・通話の日次振り返りをすべて削除します。他の会話の振り返りも削除されます。'**
   String get chatDeleteConfirmation;
 
   /// チャット会話を削除できなかったときのエラー
   ///
   /// In ja, this message translates to:
-  /// **'会話を削除できませんでした。'**
+  /// **'削除を完了できませんでした。アプリを開き直して確認し、会話が残っていれば再度削除してください。'**
   String get chatDeleteFailed;
 
   /// 第三者 AI へのチャット内容送信の同意タイトル
@@ -1260,6 +1266,12 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'検証用の通話です。マイクがオンの間、音声はPC上の検証用中継を経由して Alibaba Cloud Model Studio（Qwen Realtime、シンガポール）へ送信され、話し終わりを自動検出します。ミュートすると音声の送信を停止します。Qwenの入力文字起こしをOpenAI Moderationで検査し、合格した場合のみ応答を生成します。AIの応答テキストも再生前に検査し、合格した応答音声全体を再生します。HaloLang の中継は音声と会話内容を保存しません（各サービスでの取り扱いは各社の条件に従います）。同意は端末に保存され、重要な内容が変更された場合は再確認します。'**
   String get videoCallQwenValidationNotice;
+
+  /// 配布用の通話開始前に送信先と安全性検査、端末保存を説明する
+  ///
+  /// In ja, this message translates to:
+  /// **'クローズドテストの通話です。マイクがオンの間、音声をHaloLangの中継経由でAlibaba Cloud Model Studio（Qwen Realtime、シンガポール）に送ります。入力の文字起こしとAIの応答文をOpenAI Moderationで検査し、合格した応答だけを再生します。ミュートで音声送信を停止します。同意と通話履歴は端末に保存します。'**
+  String get videoCallClosedTestNotice;
 
   /// 端末内音声処理とテキスト送信・履歴保存の説明
   ///
@@ -1762,7 +1774,7 @@ abstract class AppLocalizations {
   /// 商用チャットの個別削除確認
   ///
   /// In ja, this message translates to:
-  /// **'この会話とメッセージを端末とサーバーの両方から削除します。'**
+  /// **'この会話とメッセージを端末とサーバーの両方から削除し、全日付のチャット・通話の日次振り返りもすべて削除します。他の会話の振り返りも削除されます。'**
   String get chatServerDeleteConfirmation;
 
   /// 商用チャット履歴の保存範囲の案内
@@ -2554,7 +2566,7 @@ abstract class AppLocalizations {
   /// 学習記録画面の説明
   ///
   /// In ja, this message translates to:
-  /// **'Standard / Premium の職業別シナリオ チャットで練習した場面、語彙、フィードバックのヒント回数を記録します。Free プランでは新たに記録されませんが、既存の記録は閲覧・削除できます。会話の本文は保存しません。記録は最後の利用から1年で自動的に削除されます。トーク履歴を削除しても学習記録は削除されないため、ここから削除してください。アカウントを削除すると学習記録も削除されます。'**
+  /// **'Standard / Premium の職業別シナリオ チャットで練習した場面、語彙、フィードバックのヒント回数を記録します。Free プランでは新たに記録されませんが、既存の記録は閲覧・削除できます。会話の本文は保存しません。記録は最後の利用から180日で自動的に削除されます。トーク履歴を削除しても学習記録は削除されないため、ここから削除してください。'**
   String get learningRecordsDescription;
 
   /// 学習記録がない場合
@@ -2725,6 +2737,12 @@ abstract class AppLocalizations {
   /// **'HaloLangのAI会話機能は、入力した内容を外部のAIサービスへ送信して処理します。HaloLangは送信内容を学習や品質改善に利用しません。外部のAIサービスでの取扱いは、プライバシーポリシーをご確認ください。'**
   String get externalAiConsentIntro;
 
+  /// 同意済みでもアプリの再起動後に再確認する旨
+  ///
+  /// In ja, this message translates to:
+  /// **'同意した後も、アプリが再起動されると改めて同意を確認します。'**
+  String get externalAiConsentSessionNotice;
+
   /// 同意画面：チャットの見出し
   ///
   /// In ja, this message translates to:
@@ -2814,6 +2832,78 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'外部AI処理の説明を確認する'**
   String get externalAiConsentOpen;
+
+  /// 設定画面から外部AI処理の同意状態と撤回を管理する導線
+  ///
+  /// In ja, this message translates to:
+  /// **'外部AI処理の同意'**
+  String get settingExternalAiConsent;
+
+  /// 外部AI同意設定画面のタイトル
+  ///
+  /// In ja, this message translates to:
+  /// **'外部AI処理の同意'**
+  String get externalAiConsentSettingsTitle;
+
+  /// 同意撤回後の送信停止、既送信データとローカルデータの扱い
+  ///
+  /// In ja, this message translates to:
+  /// **'この画面で外部AI処理への同意を確認・撤回できます。撤回すると、今後のチャット・通話・振り返りなどの外部AI送信を停止します。すでに送信した内容は回収できない場合があります。端末内の会話履歴や振り返り結果は保持され、個別削除または保存期限に従って消去されます。'**
+  String get externalAiConsentSettingsDescription;
+
+  /// 外部AI同意設定画面の状態見出し
+  ///
+  /// In ja, this message translates to:
+  /// **'現在の同意状態'**
+  String get externalAiConsentStatusHeading;
+
+  /// 現行版の外部AI処理に同意済み
+  ///
+  /// In ja, this message translates to:
+  /// **'同意済み'**
+  String get externalAiConsentStatusAccepted;
+
+  /// 外部AI処理への同意を拒否または撤回済み
+  ///
+  /// In ja, this message translates to:
+  /// **'同意していません'**
+  String get externalAiConsentStatusDeclined;
+
+  /// 外部AI処理の告知に未回答
+  ///
+  /// In ja, this message translates to:
+  /// **'未回答'**
+  String get externalAiConsentStatusNotAnswered;
+
+  /// 告知の変更またはアプリの再起動により再同意が必要
+  ///
+  /// In ja, this message translates to:
+  /// **'外部AI処理への同意を再確認してください。'**
+  String get externalAiConsentStatusReconsentRequired;
+
+  /// 同意状態の読込失敗と送信拒否を案内する
+  ///
+  /// In ja, this message translates to:
+  /// **'同意状態を確認できませんでした。再試行してください。状態を確認できない場合、外部AIへの送信は許可されません。'**
+  String get externalAiConsentSettingsLoadFailed;
+
+  /// 外部AI同意状態の再読込
+  ///
+  /// In ja, this message translates to:
+  /// **'状態を再確認'**
+  String get externalAiConsentSettingsRetry;
+
+  /// 今後の外部AI処理への同意を撤回する操作
+  ///
+  /// In ja, this message translates to:
+  /// **'外部AIへの同意を撤回する'**
+  String get externalAiConsentWithdraw;
+
+  /// 外部AI処理への同意撤回完了の通知
+  ///
+  /// In ja, this message translates to:
+  /// **'同意を撤回しました。今後の外部AI送信は停止されます。'**
+  String get externalAiConsentWithdrawn;
 
   /// チャット：外部AI処理への同意がないため送信できない場合
   ///

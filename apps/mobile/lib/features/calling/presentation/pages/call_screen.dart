@@ -93,7 +93,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
               Text(AppLocalizations.of(context).videoCallMicrophoneRationale),
               const SizedBox(height: 12),
               Text(
-                cubit.usesQwenValidation
+                cubit.usesClosedTestCalls
+                    ? AppLocalizations.of(context).videoCallClosedTestNotice
+                    : cubit.usesQwenValidation
                     ? AppLocalizations.of(context).videoCallQwenValidationNotice
                     : usesOnDeviceSpeech
                     ? AppLocalizations.of(context).videoCallOnDeviceNotice

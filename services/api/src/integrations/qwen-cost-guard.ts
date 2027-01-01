@@ -1,8 +1,8 @@
-import { guardConflict, type GuardCallMutation, type GuardCallReservation } from '../domain/cost-guard.js';
+import { CostGuardError, guardConflict, type GuardCallMutation, type GuardCallReservation } from '../domain/cost-guard.js';
 import type { CostGuardCalls } from './cost-guard-calls.js';
 import { guardFingerprint } from './cost-guard-ledger.js';
 import type { CostGuardSwitches } from './cost-guard-switches.js';
-import { QwenCallControl, type CallControlDependencies, type CallReservation, type ReservationOperation } from './qwen-call-control.js';
+import { CallControlError, QwenCallControl, type CallControlDependencies, type CallReservation, type ReservationOperation } from './qwen-call-control.js';
 
 // 既存条件を維持し、予約・精算とは独立に停止状態を毎回確認する。
 export function withQwenCostGuard(
@@ -64,8 +64,20 @@ export function createGuardedQwenCall(
         device: { deviceId: identity.deviceId, platform: identity.platform },
         callId, permit, ownerId, operationId: idempotencyKey, requestedMs,
         settingsFingerprint: guardFingerprint(settings), occupation: configuration.scenario !== undefined,
+      }).catch((error: unknown) => {
+        if (!(error instanceof CostGuardError)) throw error;
+        switch (error.code) {
+          case 'FEATURE_PAUSED':
+          case 'USAGE_LIMITED':
+          case 'CALL_CAPACITY':
+            throw new CallControlError(error.code);
+          case 'CALL_IN_PROGRESS': throw new CallControlError('CALL_BUSY');
+          case 'FEATURE_NOT_AVAILABLE':
+          case 'IDEMPOTENCY_CONFLICT': throw new CallControlError('CALL_NOT_AUTHORIZED');
+          default: throw error;
+        }
       });
-      if (!acquired) throw guardConflict();
+      if (!acquired) throw new CallControlError('CALL_NOT_AUTHORIZED');
       return { acquired, reservation: remember(reservation) };
     },
     async markConnecting(input, signal) {
@@ -81,7 +93,7 @@ export function createGuardedQwenCall(
       return remember(await calls.requestStop(mutation(input, signal)));
     },
     async settle(input, signal) {
-      const result = await calls.settle({ ...mutation(input, signal), proof: input.proof });
+      const result = await calls.settle({ ...mutation(input, signal), proof: input.proof, monitorQwen: true });
       remember(result);
       return result.phase === 'settled' ? 'settled' : 'pending';
     },

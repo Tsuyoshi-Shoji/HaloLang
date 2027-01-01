@@ -2,7 +2,7 @@ import {
   DynamoChatRepository,
   MemoryChatRepository,
 } from '../repositories/chat-repository.js';
-import { LocalMockAiProvider, OpenAiClient } from './openai-client.js';
+import { LocalMockAiProvider, OpenAiClient, UnavailableAiProvider } from './openai-client.js';
 import { loadPersonaConfig } from './persona-config.js';
 import { loadOccupationConfig } from './occupation-config.js';
 import { createChatApi, type ChatApiDependencies } from '../handlers/chat-api.js';
@@ -19,6 +19,7 @@ import { DynamoCallRepository } from '../repositories/call-repository.js';
 import { DynamoDeviceRepository, MemoryDeviceRepository } from '../repositories/device-repository.js';
 import { DynamoCostGuardStore } from '../repositories/cost-guard-store.js';
 import { CostGuardSwitches } from './cost-guard-switches.js';
+import { closedTestPermitService } from './closed-test-calls.js';
 import {
   AppleAppAttestVerifier,
   LocalDevelopmentAttestationVerifier,
@@ -116,7 +117,22 @@ export async function createApiRuntime(options?: {
        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(validationUnlimitedChatSubject))) {
     throw new Error('検証用チャットの利用上限設定が不正です。');
   }
+  const closedTestFreePlan = process.env.CLOSED_TEST_FREE_PLAN === 'true';
+  const callRoutes = process.env.CLOSED_TEST_CALL_ROUTES === 'true';
+  if (callRoutes !== Boolean(process.env.CLOSED_TEST_PERMIT_SECRET) ||
+      (callRoutes && !closedTestFreePlan) ||
+      (closedTestFreePlan && (localMode ||
+        process.env.AWS_LAMBDA_FUNCTION_NAME !== 'halolang-validation-api-chat-api' ||
+        billingSecret || validationUnlimitedChatSubject || !freeChatCost || callCost ||
+        process.env.GOOGLE_PLAY_PACKAGE_NAME !== 'app.halolang.mobile' ||
+        !process.env.PLAY_INTEGRITY_CERT_DIGESTS?.split(',').every(value => value.trim().length > 0)))) {
+    throw new Error('配布用通話の検証環境・認証・開始許可の設定が一致しません。');
+  }
   const commercial = !localMode && {
+    closedTestFreePlan,
+    ...(callRoutes ? { qwenCalls: closedTestPermitService(
+      new DynamoCostGuardStore(requiredEnv('COST_GUARD_TABLE')), requiredEnv('CLOSED_TEST_PERMIT_SECRET'),
+    ) } : {}),
     ...(freeChatCost ? { freeChatCost } : {}),
     ...(validationUnlimitedChatSubject ? { validationUnlimitedChatSubject } : {}),
     ...(callCost ? {
@@ -147,7 +163,9 @@ export async function createApiRuntime(options?: {
       ? requiredEnv('OPENAI_API_KEY')
       : undefined;
   const aiProvider = apiKey
-    ? new OpenAiClient(apiKey, 35_000)
+    ? externalAiPolicyVerified()
+      ? new OpenAiClient(apiKey, 35_000)
+      : new UnavailableAiProvider()
     : new LocalMockAiProvider();
   const personaConfig = await loadPersonaConfig();
   const occupationConfig = await loadOccupationConfig();
@@ -180,7 +198,7 @@ export async function createApiRuntime(options?: {
   });
   return {
     api,
-    realtimeCall: apiKey && localMode ? {
+    realtimeCall: apiKey && localMode && externalAiPolicyVerified() ? {
       apiKey,
       localMode,
       authorizeCallSession: api.authorizeCallSession,
@@ -188,6 +206,11 @@ export async function createApiRuntime(options?: {
       personaConfig,
     } : undefined,
   };
+}
+
+// 実契約・対象モデル・実設定を検証する仕組みの受入まで実送信を許可しない。
+function externalAiPolicyVerified(): boolean {
+  return false;
 }
 
 function optionalPlanChangeIntentTtl(): number | undefined {

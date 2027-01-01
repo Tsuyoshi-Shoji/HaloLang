@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
-import { qwenProbeEndpoint, runQwenProbe } from '../src/integrations/qwen-poc.js';
+import { connectQwenProbe, qwenProbeEndpoint, runQwenProbe } from '../src/integrations/qwen-poc.js';
 
 class ProbeSocket extends EventEmitter {
   sent: Record<string, unknown>[] = [];
@@ -70,6 +70,11 @@ describe('Qwen 音声 PoC', () => {
     );
     expect(() => qwenProbeEndpoint('bad.example.com', 'ap-southeast-1')).toThrow();
     expect(() => qwenProbeEndpoint('ws-test', 'other')).toThrow();
+  });
+
+  it('モデルとワークスペースのZDR確認が未受入なら接続を拒否する', () => {
+    expect(() => connectQwenProbe('ws-test', 'ap-southeast-1', 'synthetic-key'))
+      .toThrow('ZDR確認が未受入');
   });
 
   it('入力転写のModeration通過後だけ応答生成し、出力転写検査後に統計を返す', async () => {

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:halolang/core/errors/result.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
 import 'package:halolang/core/network/api_client.dart';
 import 'package:halolang/features/setting/data/dio_store_subscriptions.dart';
@@ -169,6 +170,33 @@ List<ProductDetails> _googleTrialProducts(
 }
 
 void main() {
+  test('課金SDKなしで認証済みの利用権を照会し、失敗時に無料扱いしない', () async {
+    final api = _Api();
+    final repository = DioEntitlementRepository(api);
+    const path = '/v1/billing/entitlement';
+    for (final (status, code) in [
+      (200, 'free'),
+      (200, 'invalid'),
+      (503, 'free'),
+    ]) {
+      when(() => api.request('GET', path)).thenAnswer(
+        (_) async => Response<Object?>(
+          requestOptions: RequestOptions(path: path),
+          statusCode: status,
+          data: {'plan': code},
+        ),
+      );
+      final result = await repository.fetchPlan();
+      if (status == 200 && code == 'free') {
+        expect((result as Success<Plan>).value, Plan.free);
+      } else {
+        expect(result, isA<Failure<Plan>>());
+      }
+    }
+    when(() => api.request('GET', path)).thenThrow(ApiAuthFailure.expired);
+    expect(await repository.fetchPlan(), isA<Failure<Plan>>());
+  });
+
   setUpAll(() {
     registerFallbackValue(
       PurchaseParam(productDetails: _googleTrialProducts('p').first),
@@ -384,49 +412,53 @@ void main() {
       },
     ),
   ]) {
-    test('$label のとき、購入を開始せず本人の復元はストアへ渡す', () async {
-      final api = _Api();
-      final store = _Store();
-      when(() => store.purchaseStream).thenAnswer((_) => const Stream.empty());
-      when(
-        () => api.request(
-          'GET',
-          '/v1/billing/catalog',
-          query: {'store': 'apple'},
-        ),
-      ).thenAnswer(
-        (_) async => Response<Object?>(
-          requestOptions: RequestOptions(path: '/v1/billing/catalog'),
-          statusCode: 200,
-          data: catalog,
-        ),
-      );
-      final subscriptions = DioStoreSubscriptions(
-        api,
-        store,
-        isApple: true,
-        supportsCommercialCalls: supported,
-        pendingPlanChangeStore: _PendingChangeStore(),
-      );
-      addTearDown(subscriptions.dispose);
-      await expectLater(
-        subscriptions.loadOffers(),
-        throwsA(StoreSubscriptionFailure.salesPaused),
-      );
-      await expectLater(
-        subscriptions.buy(Plan.standard),
-        throwsA(StoreSubscriptionFailure.salesPaused),
-      );
-      verifyNever(() => store.isAvailable());
-      when(() => store.isAvailable()).thenAnswer((_) async => true);
-      when(
-        () => store.restorePurchases(applicationUserName: 'owner'),
-      ).thenAnswer((_) async {});
-      await subscriptions.restore();
-      verify(
-        () => store.restorePurchases(applicationUserName: 'owner'),
-      ).called(1);
-    });
+    for (final storeName in ['apple', 'google']) {
+      test('$storeName で $label のとき、購入を開始せず本人の復元はストアへ渡す', () async {
+        final api = _Api();
+        final store = _Store();
+        when(
+          () => store.purchaseStream,
+        ).thenAnswer((_) => const Stream.empty());
+        when(
+          () => api.request(
+            'GET',
+            '/v1/billing/catalog',
+            query: {'store': storeName},
+          ),
+        ).thenAnswer(
+          (_) async => Response<Object?>(
+            requestOptions: RequestOptions(path: '/v1/billing/catalog'),
+            statusCode: 200,
+            data: catalog,
+          ),
+        );
+        final subscriptions = DioStoreSubscriptions(
+          api,
+          store,
+          isApple: storeName == 'apple',
+          supportsCommercialCalls: supported,
+          pendingPlanChangeStore: _PendingChangeStore(),
+        );
+        addTearDown(subscriptions.dispose);
+        await expectLater(
+          subscriptions.loadOffers(),
+          throwsA(StoreSubscriptionFailure.salesPaused),
+        );
+        await expectLater(
+          subscriptions.buy(Plan.standard),
+          throwsA(StoreSubscriptionFailure.salesPaused),
+        );
+        verifyNever(() => store.isAvailable());
+        when(() => store.isAvailable()).thenAnswer((_) async => true);
+        when(
+          () => store.restorePurchases(applicationUserName: 'owner'),
+        ).thenAnswer((_) async {});
+        await subscriptions.restore();
+        verify(
+          () => store.restorePurchases(applicationUserName: 'owner'),
+        ).called(1);
+      });
+    }
   }
 
   test('商用通話非対応の配布版では、販売開始の応答でもプラン変更を API とストアへ渡さない', () async {

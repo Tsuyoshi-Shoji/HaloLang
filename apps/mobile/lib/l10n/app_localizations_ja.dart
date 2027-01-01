@@ -9,6 +9,10 @@ class AppLocalizationsJa extends AppLocalizations {
   AppLocalizationsJa([String locale = 'ja']) : super(locale);
 
   @override
+  String get supportEmailInstructions =>
+      'お問い合わせや個人情報の請求方法については、以下のアドレスに日本語でご連絡ください。会話本文、音声、購入証明、請求コード、端末ID、パスワード、認証情報は送らないでください。メールの送信だけでは本人確認や削除は完了しません。';
+
+  @override
   String get privacyRequestTitle => 'お問い合わせ・個人情報の請求';
 
   @override
@@ -570,10 +574,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get mockDeleteConversation => 'この会話を削除';
 
   @override
-  String get chatDeleteConfirmation => 'この会話と、会話内のすべてのメッセージを削除します。';
+  String get chatDeleteConfirmation =>
+      'この会話とメッセージに加え、全日付のチャット・通話の日次振り返りをすべて削除します。他の会話の振り返りも削除されます。';
 
   @override
-  String get chatDeleteFailed => '会話を削除できませんでした。';
+  String get chatDeleteFailed =>
+      '削除を完了できませんでした。アプリを開き直して確認し、会話が残っていれば再度削除してください。';
 
   @override
   String get chatDataSharingTitle => 'チャット内容の送信について';
@@ -650,6 +656,10 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get videoCallQwenValidationNotice =>
       '検証用の通話です。マイクがオンの間、音声はPC上の検証用中継を経由して Alibaba Cloud Model Studio（Qwen Realtime、シンガポール）へ送信され、話し終わりを自動検出します。ミュートすると音声の送信を停止します。Qwenの入力文字起こしをOpenAI Moderationで検査し、合格した場合のみ応答を生成します。AIの応答テキストも再生前に検査し、合格した応答音声全体を再生します。HaloLang の中継は音声と会話内容を保存しません（各サービスでの取り扱いは各社の条件に従います）。同意は端末に保存され、重要な内容が変更された場合は再確認します。';
+
+  @override
+  String get videoCallClosedTestNotice =>
+      'クローズドテストの通話です。マイクがオンの間、音声をHaloLangの中継経由でAlibaba Cloud Model Studio（Qwen Realtime、シンガポール）に送ります。入力の文字起こしとAIの応答文をOpenAI Moderationで検査し、合格した応答だけを再生します。ミュートで音声送信を停止します。同意と通話履歴は端末に保存します。';
 
   @override
   String get videoCallOnDeviceNotice =>
@@ -910,7 +920,8 @@ class AppLocalizationsJa extends AppLocalizations {
       'AI の返信を生成するため、HaloLang はメッセージと会話の文脈を OpenAI に送信します。直近の会話の文脈は、次の返信に使うため HaloLang のサーバーに期限付きで保存されます。同意は端末に保存され、重要な内容が変更された場合は改めて確認します。';
 
   @override
-  String get chatServerDeleteConfirmation => 'この会話とメッセージを端末とサーバーの両方から削除します。';
+  String get chatServerDeleteConfirmation =>
+      'この会話とメッセージを端末とサーバーの両方から削除し、全日付のチャット・通話の日次振り返りもすべて削除します。他の会話の振り返りも削除されます。';
 
   @override
   String get chatHistorySavedOnServer =>
@@ -1398,7 +1409,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get learningRecordsDescription =>
-      'Standard / Premium の職業別シナリオ チャットで練習した場面、語彙、フィードバックのヒント回数を記録します。Free プランでは新たに記録されませんが、既存の記録は閲覧・削除できます。会話の本文は保存しません。記録は最後の利用から1年で自動的に削除されます。トーク履歴を削除しても学習記録は削除されないため、ここから削除してください。アカウントを削除すると学習記録も削除されます。';
+      'Standard / Premium の職業別シナリオ チャットで練習した場面、語彙、フィードバックのヒント回数を記録します。Free プランでは新たに記録されませんが、既存の記録は閲覧・削除できます。会話の本文は保存しません。記録は最後の利用から180日で自動的に削除されます。トーク履歴を削除しても学習記録は削除されないため、ここから削除してください。';
 
   @override
   String get learningRecordsEmpty =>
@@ -1498,6 +1509,9 @@ class AppLocalizationsJa extends AppLocalizations {
       'HaloLangのAI会話機能は、入力した内容を外部のAIサービスへ送信して処理します。HaloLangは送信内容を学習や品質改善に利用しません。外部のAIサービスでの取扱いは、プライバシーポリシーをご確認ください。';
 
   @override
+  String get externalAiConsentSessionNotice => '同意した後も、アプリが再起動されると改めて同意を確認します。';
+
+  @override
   String get externalAiConsentChatTitle => 'チャット';
 
   @override
@@ -1546,6 +1560,45 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get externalAiConsentOpen => '外部AI処理の説明を確認する';
+
+  @override
+  String get settingExternalAiConsent => '外部AI処理の同意';
+
+  @override
+  String get externalAiConsentSettingsTitle => '外部AI処理の同意';
+
+  @override
+  String get externalAiConsentSettingsDescription =>
+      'この画面で外部AI処理への同意を確認・撤回できます。撤回すると、今後のチャット・通話・振り返りなどの外部AI送信を停止します。すでに送信した内容は回収できない場合があります。端末内の会話履歴や振り返り結果は保持され、個別削除または保存期限に従って消去されます。';
+
+  @override
+  String get externalAiConsentStatusHeading => '現在の同意状態';
+
+  @override
+  String get externalAiConsentStatusAccepted => '同意済み';
+
+  @override
+  String get externalAiConsentStatusDeclined => '同意していません';
+
+  @override
+  String get externalAiConsentStatusNotAnswered => '未回答';
+
+  @override
+  String get externalAiConsentStatusReconsentRequired =>
+      '外部AI処理への同意を再確認してください。';
+
+  @override
+  String get externalAiConsentSettingsLoadFailed =>
+      '同意状態を確認できませんでした。再試行してください。状態を確認できない場合、外部AIへの送信は許可されません。';
+
+  @override
+  String get externalAiConsentSettingsRetry => '状態を再確認';
+
+  @override
+  String get externalAiConsentWithdraw => '外部AIへの同意を撤回する';
+
+  @override
+  String get externalAiConsentWithdrawn => '同意を撤回しました。今後の外部AI送信は停止されます。';
 
   @override
   String get chatExternalAiConsentRequired => 'チャットを使うには、外部AIによる処理への同意が必要です。';

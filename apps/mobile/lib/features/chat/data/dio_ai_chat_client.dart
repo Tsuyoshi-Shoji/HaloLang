@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
+import 'package:halolang/core/storage/external_ai_consent.dart';
 import 'package:halolang/features/chat/data/chat_sse_decoder.dart';
 import 'package:halolang/features/chat/domain/ai_chat_client.dart';
 import 'package:intl/intl.dart' as intl;
@@ -13,6 +14,7 @@ class DioAiChatClient implements AiChatClient {
     this._dio,
     this._authorizer, {
     this.serverManagedHistory = false,
+    this.externalAiGate,
     this.onUnauthorized,
     this.responsePath = '/v1/chat/responses',
   }) {
@@ -41,6 +43,7 @@ class DioAiChatClient implements AiChatClient {
   final Dio _dio;
   final ChatRequestAuthorizer _authorizer;
   final bool serverManagedHistory;
+  final ExternalAiSendGate? externalAiGate;
   final void Function(String token)? onUnauthorized;
   final String responsePath;
 
@@ -69,6 +72,17 @@ class DioAiChatClient implements AiChatClient {
     CancelToken cancelToken,
     ChatCancellationSignal cancellation,
   ) async {
+    Timer? progressTimer;
+    var timedOut = false;
+    void watchProgress() {
+      progressTimer?.cancel();
+      progressTimer = Timer(const Duration(seconds: 60), () {
+        if (cancellation.isCancelled) return;
+        timedOut = true;
+        cancelToken.cancel('Chat generation timed out.');
+      });
+    }
+
     try {
       Response<ResponseBody>? response;
       for (var attempt = 0; attempt < 2; attempt++) {
@@ -78,6 +92,22 @@ class DioAiChatClient implements AiChatClient {
         if (cancellation.isCancelled) return;
         if (authorization.accessToken.isEmpty) {
           throw const ChatApiException(ChatFailureKind.authentication);
+        }
+        // トークン取得・更新を待つ間に撤回されていないか、各送信の直前に確認する。
+        final gate = externalAiGate;
+        if (gate != null) {
+          bool allowed;
+          try {
+            allowed = await gate.allowsExternalSend();
+          } on Object {
+            allowed = false;
+          }
+          if (cancellation.isCancelled) return;
+          if (!allowed) {
+            throw const ChatApiException(
+              ChatFailureKind.externalAiConsentRequired,
+            );
+          }
         }
         final current = await _dio.post<ResponseBody>(
           responsePath,
@@ -110,7 +140,7 @@ class DioAiChatClient implements AiChatClient {
           // 本文・ID・トークンは出さず、経路種別と状態だけを出す。
           debugPrint(
             'chat_api_failure route=${responsePath.startsWith('/v1/calls/') ? 'call_turn' : 'chat'} '
-            'status=${current.statusCode} code=$code',
+            'status=${current.statusCode} kind=${_failureForResponse(current.statusCode, code).name}',
           );
         }
         throw ChatApiException(
@@ -122,22 +152,31 @@ class DioAiChatClient implements AiChatClient {
       if (body == null) {
         throw const ChatApiException(ChatFailureKind.protocol);
       }
-      await for (final event in decodeChatSse(
+      final events = decodeChatSse(
         body.stream,
         expectedRequestId: request.requestId,
-      )) {
+      );
+      // コメントなどが届き続けても生成イベントが止まったままなら終了する。
+      watchProgress();
+      await for (final event in events) {
         if (cancellation.isCancelled) break;
+        watchProgress();
         controller.add(event);
       }
     } on DioException catch (error) {
       if (!cancellation.isCancelled) {
-        controller.addError(ChatApiException(_failureForDio(error)));
+        controller.addError(
+          ChatApiException(
+            timedOut ? ChatFailureKind.timeout : _failureForDio(error),
+          ),
+        );
       }
     } catch (error, stackTrace) {
       if (!cancellation.isCancelled) {
         controller.addError(error, stackTrace);
       }
     } finally {
+      progressTimer?.cancel();
       cancellation.cancel();
       if (!cancelToken.isCancelled) {
         cancelToken.cancel('Chat response stream closed.');

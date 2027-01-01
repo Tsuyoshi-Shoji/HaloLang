@@ -13,7 +13,7 @@ export interface RealtimeCallSettings {
 
 // SDP と通話 ID はメモリ内だけに保持し、プロバイダーのエラー本文もログに出さない。
 export class RealtimeCallControl {
-  constructor(private readonly apiKey: string, private readonly request: typeof fetch = fetch) {}
+  constructor(private readonly apiKey: string, private readonly request?: typeof fetch) {}
 
   async createProbeCall(sdp: string): Promise<{ answer: string; callId: string }> {
     return this.create(sdp, {
@@ -49,6 +49,7 @@ export class RealtimeCallControl {
     sdp: string,
     session: Record<string, unknown>,
   ): Promise<{ answer: string; callId: string }> {
+    if (!this.request) throw new Error('ZDR確認が未受入のため通話を開始できません。');
     if (!sdp.startsWith('v=0') || Buffer.byteLength(sdp, 'utf8') > maxSdpBytes) {
       throw new Error('SDP 要求が不正です。');
     }
@@ -79,7 +80,7 @@ export class RealtimeCallControl {
 
   async hangup(callId: string): Promise<void> {
     if (!/^[A-Za-z0-9_-]+$/.test(callId)) throw new Error('停止対象の通話 ID が不正です。');
-    const result = await this.request(`${callsUrl}/${callId}/hangup`, {
+    const result = await (this.request ?? fetch)(`${callsUrl}/${callId}/hangup`, {
       method: 'POST', headers: { Authorization: `Bearer ${this.apiKey}` },
       redirect: 'error', signal: AbortSignal.timeout(5_000),
     });

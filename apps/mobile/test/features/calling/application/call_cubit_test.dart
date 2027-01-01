@@ -1354,6 +1354,32 @@ void main() {
       await cubit.close();
     });
 
+    test('撤回通知で再生中の音声と録音を停止する', () async {
+      final client = _FakeRealtimeCallClient();
+      final audio = _FakeRealtimeCallAudio(blockPlayback: true);
+      final cubit = CallCubit(
+        client,
+        LoadProfileUseCase(_FakeProfileRepository()),
+        audio,
+      );
+      await cubit.startCall();
+      await Future<void>.delayed(Duration.zero);
+      client.emit(RealtimeCallAudioChunk(Uint8List.fromList([1, 0])));
+      await Future<void>.delayed(Duration.zero);
+      expect(audio.played, [1]);
+
+      client.emit(
+        const RealtimeCallFailed(RealtimeCallFailureKind.notAuthorized),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.status, CallStatus.failure);
+      expect(audio.microphoneActive, isFalse);
+      expect(audio.playbackStarted, isFalse);
+      expect(audio.playbackStopCount, greaterThan(0));
+      audio.playbackComplete.complete();
+      await cubit.close();
+    });
+
     test('割り込み時に再生を停止し、キュー内の古い音声を破棄する', () async {
       final client = _FakeRealtimeCallClient();
       final audio = _FakeRealtimeCallAudio(blockPlayback: true);

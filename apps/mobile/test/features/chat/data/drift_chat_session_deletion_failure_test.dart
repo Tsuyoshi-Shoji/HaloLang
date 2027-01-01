@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halolang/core/database/conversation_database.dart';
 import 'package:halolang/features/chat/data/drift_chat_session_repository.dart';
+import 'package:halolang/features/chat/data/in_memory_chat_session_repository.dart';
 import 'package:halolang/features/chat/domain/ai_chat_client.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -11,15 +12,50 @@ void main() {
 
   setUp(() {
     database = _Database();
+    when(
+      () => database.persistIndividualHistoryDeletion(any()),
+    ).thenAnswer((_) async {});
   });
 
   test('個別削除が失敗したとき、成功を返さない', () async {
-    when(() => database.deleteConversation('a')).thenThrow(StateError('db'));
+    when(
+      () => database.deleteIndividualHistoryAndDailyFeedback('a'),
+    ).thenThrow(StateError('db'));
     final repository = DriftChatSessionRepository(database);
     addTearDown(repository.close);
 
     await expectLater(
       repository.removeConversation('a'),
+      throwsA(isA<ChatApiException>()),
+    );
+  });
+
+  test('保留記録の保存に失敗したとき、削除を実行せず失敗を返す', () async {
+    when(
+      () => database.persistIndividualHistoryDeletion('a'),
+    ).thenThrow(StateError('storage_failed'));
+    final repository = DriftChatSessionRepository(database);
+    addTearDown(repository.close);
+
+    await expectLater(
+      repository.removeConversation('a'),
+      throwsA(isA<ChatApiException>()),
+    );
+    verifyNever(() => database.deleteIndividualHistoryAndDailyFeedback(any()));
+  });
+
+  test('永続DBが利用不可なら、メモリの履歴を消しても削除成功を返さない', () async {
+    final repository = InMemoryChatSessionRepository(
+      persistentHistoryUnavailable: true,
+    );
+    addTearDown(repository.close);
+
+    await expectLater(
+      repository.removeConversation('a'),
+      throwsA(isA<ChatApiException>()),
+    );
+    await expectLater(
+      repository.removeAllConversations(),
       throwsA(isA<ChatApiException>()),
     );
   });

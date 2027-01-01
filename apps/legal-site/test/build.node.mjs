@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import test from 'node:test';
 import { buildSite } from '../scripts/build.mjs';
-import { localeOrder } from '../content.mjs';
+import { localeOrder, locales } from '../content.mjs';
 
 test('preview build renders localized pages and clearly marks drafts', async () => {
   const outputDirectory = await mkdtemp(join(process.cwd(), '.halolang-legal-site-'));
@@ -30,7 +30,7 @@ test('preview build renders localized pages and clearly marks drafts', async () 
     );
     assert.match(root, /Development preview/);
     assert.match(privacy, /開発用プレビューです/);
-    assert.match(privacy, /development-7/);
+    assert.match(privacy, /1\.0\.0/);
     assert.match(deletion, /does not have user accounts or sign-in/);
     assert.match(deletion, /confirmation from the issuing device/);
     assert.doesNotMatch(deletion, /mailto:/);
@@ -51,6 +51,9 @@ test('preview build renders localized pages and clearly marks drafts', async () 
     assert.doesNotMatch(support, /mailto:/);
     const contact = await readFile(join(outputDirectory, 'ja/contact/index.html'), 'utf8');
     assert.match(contact, /フォーム・案内・返信は日本語のみ/);
+    assert.match(contact, /method="post".*<fieldset disabled>/);
+    assert.match(contact, /現在フォームは利用できません/);
+    assert.doesNotMatch(contact, /上記の公開メール/);
     assert.match(contact, /privacy_request/);
     assert.match(contact, /コードなしでも受け付け/);
     const cancellationWarnings = {
@@ -105,7 +108,7 @@ test('問い合わせフォームは日本語で安全な API 接続先のみを
   }
 });
 
-test('公開メールと運営者氏名は設定値から表示し、住所・電話の請求期限を案内する', async () => {
+test('公開メールと運営者氏名は設定値から表示し、住所・電話の未確定状態を案内する', async () => {
   const outputDirectory = await mkdtemp(join(process.cwd(), '.halolang-legal-site-'));
   try {
     await buildSite({
@@ -119,8 +122,9 @@ test('公開メールと運営者氏名は設定値から表示し、住所・�
     const deletion = await readFile(join(outputDirectory, 'ja/deletion/index.html'), 'utf8');
     assert.match(root, /Operator name：公開運営者/);
     assert.match(contact, /運営者氏名：公開運営者/);
-    assert.match(contact, /請求から5日以内にメールで案内/);
-    assert.match(contact, /個人運営のため遅れる場合があります/);
+    assert.match(contact, /商用販売開始前に住所・電話番号を公開表示する予定/);
+    assert.match(contact, /表示内容は未確定/);
+    assert.doesNotMatch(contact, /請求から5日以内/);
     for (const page of [contact, support, deletion]) {
       assert.match(page, /href="mailto:support@example\.com"/);
       assert.match(page, /support@example\.com/);
@@ -146,31 +150,127 @@ test('公開メールと運営者氏名は設定値から表示し、住所・�
   }
 });
 
-test('all generated internal links resolve to generated files', async () => {
-  const outputDirectory = await mkdtemp(join(process.cwd(), '.halolang-legal-site-'));
-  try {
-    await buildSite({ outputDirectory, mode: 'preview' });
-    const files = [];
-    async function collectFiles(directory) {
-      for (const entry of await readdir(directory, { withFileTypes: true })) {
-        const path = join(directory, entry.name);
-        if (entry.isDirectory()) {
-          await collectFiles(path);
-        } else if (entry.name.endsWith('.html')) {
-          files.push(path);
+for (const contactMode of ['form', 'email']) {
+  test(`全言語の内部リンクと窓口を確認する（${contactMode}）`, async () => {
+    const outputDirectory = await mkdtemp(join(process.cwd(), '.halolang-legal-site-'));
+    try {
+      await buildSite({ outputDirectory, mode: 'preview', contactMode, publicSupportEmail: 'help@example.com' });
+      const files = [];
+      async function collectFiles(directory) {
+        for (const entry of await readdir(directory, { withFileTypes: true })) {
+          const path = join(directory, entry.name);
+          if (entry.isDirectory()) {
+            await collectFiles(path);
+          } else if (entry.name.endsWith('.html')) {
+            files.push(path);
+          }
         }
       }
-    }
 
-    await collectFiles(outputDirectory);
-    for (const file of files) {
-      const html = await readFile(file, 'utf8');
-      const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
-      for (const href of hrefs) {
-        if (href.startsWith('mailto:') || href.startsWith('https://')) continue;
-        await access(resolve(dirname(file), href));
+      await collectFiles(outputDirectory);
+      assert.equal(files.length, 30);
+      if (contactMode === 'email') {
+        await assert.rejects(access(join(outputDirectory, 'contact-form.js')), { code: 'ENOENT' });
+      }
+      for (const file of files) {
+        const html = await readFile(file, 'utf8');
+        if (contactMode === 'email') {
+          assert.doesNotMatch(html, /<form|contact-form\.js|data-api-origin/);
+          if (/[\\/](support|contact|deletion)[\\/]/.test(file)) {
+            assert.match(html, /mailto:help@example\.com/);
+            assert.doesNotMatch(html, /class="button-link"/);
+          }
+        }
+        const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
+        for (const href of hrefs) {
+          if (href.startsWith('mailto:') || href.startsWith('https://')) continue;
+          await access(resolve(dirname(file), href));
+        }
+      }
+    } finally {
+      await rm(outputDirectory, { recursive: true, force: true });
+    }
+  });
+}
+
+test('メール専用の4言語の法務ページは原本の外に同じ宛先を表示する', async () => {
+  const outputDirectory = await mkdtemp(join(process.cwd(), '.halolang-legal-site-'));
+  try {
+    await buildSite({ outputDirectory, contactMode: 'email', publicSupportEmail: 'support+test@example.com' });
+    for (const locale of localeOrder) {
+      for (const page of ['terms', 'privacy', 'website-privacy', 'commerce']) {
+        const html = await readFile(join(outputDirectory, locale, page, 'index.html'), 'utf8');
+        const end = html.indexOf('</article>');
+        assert.ok(end > 0 && html.indexOf(locales[locale].emailOnly) > end);
+        assert.deepEqual(html.match(/href="mailto:[^"]+"/g), ['href="mailto:support+test@example.com"']);
+        assert.match(html.slice(end), />support\+test@example\.com<\/a>/);
       }
     }
+  } finally {
+    await rm(outputDirectory, { recursive: true, force: true });
+  }
+});
+
+test('4言語のプライバシー草案は日次振り返りとバックアップの未受入方針を表示する', async () => {
+  const outputDirectory = await mkdtemp(join(process.cwd(), '.halolang-legal-site-'));
+  try {
+    await buildSite({ outputDirectory, contactMode: 'email', publicSupportEmail: 'help@example.com' });
+    const notices = {
+      ja: [/専用データベースへ分離/, /分離は一部実装/, /移行に失敗した場合、旧保存先に学習記録が残ることがあり、旧バックアップにも残り得ます/, /日次振り返りは生成から90日後の次回起動・復帰時/, /確認を得たうえで、全日付のチャット・通話の日次振り返りを全件削除/, /時計のずれや旧版の利用により、正常な記録も失われる/, /由来不明の会話・学習記録/, /安全に特定できる専用データベース/, /旧バックアップ自体や未更新端末の消去は保証できません/, /読取不能データベースの初期化や並行処理への対策は未完了/, /実DB・復元を含む受入も未完了/],
+      en: [/dedicated database excluded from backups/, /Separation is partially implemented/, /If migration fails, learning records may remain in the old storage and may also remain in old backups/, /next launch or resume after 90 days from generation/, /confirmation before deleting all daily feedback for every date, for both chats and calls/, /Clock errors or use of an older version may also cause valid records to be lost/, /learning records of unknown origin/, /safely identifiable dedicated database/, /Deletion of old backups themselves or devices that are not updated cannot be guaranteed/, /resetting unreadable databases and safeguards against concurrent operations remain incomplete/, /Acceptance including real database and restoration tests is also incomplete/],
+      ko: [/전용 데이터베이스로 분리/, /분리는 일부 구현/, /이행에 실패하면 이전 저장소에 학습 기록이 남을 수 있으며 이전 백업에도 남을 수 있습니다/, /일일 피드백은 생성 후 90일이 지난 다음 실행·복귀 시 삭제/, /확인을 받은 후 모든 날짜의 채팅·통화 일일 피드백을 전부 삭제/, /시계 오차나 이전 버전 사용으로 정상 기록도 사라질 수 있습니다/, /출처가 불명인 대화·학습 기록/, /안전하게 식별되는 전용 데이터베이스/, /이전 백업 자체나 업데이트하지 않은 기기의 삭제는 보장할 수 없습니다/, /읽을 수 없는 데이터베이스의 초기화와 동시 처리 대책은 미완료/, /실제 DB와 복원 시험을 포함한 검수도 미완료/],
+      zh_Hans: [/专用数据库并排除在备份之外/, /分离已部分实现/, /迁移失败时，学习记录可能留在旧存储位置，也可能留在旧备份中/, /每日回顾拟在生成90天后的下次启动或恢复时删除/, /取得确认，再删除所有日期的聊天和通话每日回顾/, /时钟偏差或使用旧版本也可能导致正常记录丢失/, /来源不明的对话和学习记录/, /能够安全识别的专用数据库/, /无法保证删除旧备份本身或未更新设备上的数据/, /无法读取的数据库初始化和并发处理防护尚未完成/, /包含实际数据库和恢复测试的验收也尚未完成/],
+    };
+    const oldBackupClaims = {
+      ja: /職業別学習記録は端末内および同一OSバックアップに保存|プロフィール・設定・学習記録は同一OSのバックアップ対象/,
+      en: /Occupational learning records are stored on-device and in same-OS backups|profiles, settings and learning records are designed for backups/,
+      ko: /직업별 학습 기록은 기기와 동일 OS 백업에 저장|프로필·설정·학습 기록은 동일 OS 백업 대상/,
+      zh_Hans: /职业学习记录保存在设备及同一操作系统备份中|个人资料、设置和学习记录按同一操作系统备份设计/,
+    };
+    for (const locale of localeOrder) {
+      const html = await readFile(join(outputDirectory, locale, 'privacy', 'index.html'), 'utf8');
+      for (const notice of notices[locale]) assert.match(html, notice);
+      assert.doesNotMatch(html, oldBackupClaims[locale]);
+    }
+  } finally {
+    await rm(outputDirectory, { recursive: true, force: true });
+  }
+});
+
+test('メール専用の窓口と削除案内は全言語で認証情報の送付を禁止する', async () => {
+  const outputDirectory = await mkdtemp(join(process.cwd(), '.halolang-legal-site-'));
+  try {
+    await buildSite({ outputDirectory, contactMode: 'email', publicSupportEmail: 'help@example.com' });
+    const warnings = {
+      ja: /パスワード・認証情報は送らない/,
+      en: /passwords or credentials/,
+      ko: /비밀번호나 인증 정보는 보내지 마세요/,
+      zh_Hans: /密码或认证信息/,
+    };
+    for (const locale of localeOrder) {
+      for (const page of ['support', 'deletion']) {
+        const html = await readFile(join(outputDirectory, locale, page, 'index.html'), 'utf8');
+        assert.match(html, warnings[locale]);
+      }
+    }
+  } finally {
+    await rm(outputDirectory, { recursive: true, force: true });
+  }
+});
+
+test('メール専用では窓口の欠落・設定混在・旧フォームの残存・法務未承認を拒否する', async () => {
+  const outputDirectory = await mkdtemp(join(process.cwd(), '.halolang-legal-site-'));
+  try {
+    const options = { outputDirectory, contactMode: 'email', publicSupportEmail: 'help@example.com' };
+    for (const publicSupportEmail of ['', 'bad..address@example.com']) {
+      await assert.rejects(buildSite({ ...options, publicSupportEmail }), /PUBLIC_SUPPORT_EMAIL/);
+    }
+    await assert.rejects(buildSite({ ...options, contactMode: 'typo' }), /CONTACT_MODE/);
+    await assert.rejects(buildSite({ ...options, contactFormUrl: 'https://example.com' }), /CONTACT_MODE/);
+    await assert.rejects(buildSite({ ...options, contactApiOrigin: 'https://example.com' }), /CONTACT_MODE/);
+    await assert.rejects(buildSite({ ...options, mode: 'production' }), /approved legal version/);
+    await buildSite({ outputDirectory });
+    await assert.rejects(buildSite(options), /clean output directory/);
   } finally {
     await rm(outputDirectory, { recursive: true, force: true });
   }
@@ -185,7 +285,7 @@ test('production build is blocked while legal documents are unapproved', async (
         mode: 'production',
         approvedLegalVersion: '1.0.0',
       }),
-      /APPROVED_LEGAL_VERSION must match currentLegalVersion/,
+      /app release gate must approve the same legal version/,
     );
   } finally {
     await rm(outputDirectory, { recursive: true, force: true });
@@ -310,7 +410,7 @@ test('production build requires approved documents and contact endpoints without
       /public OPERATOR_PUBLIC_NAME/,
     );
 
-    const result = await buildSite({
+    const formOptions = {
       rootDirectory,
       mode: 'production',
       contactFormUrl: 'https://example.com/contact',
@@ -318,8 +418,49 @@ test('production build requires approved documents and contact endpoints without
       publicSupportEmail: 'support@example.com',
       operatorPublicName: 'Sample Operator',
       approvedLegalVersion: '1.0.0',
-    });
+    };
+    await assert.rejects(buildSite({ ...formOptions, publicSupportEmailVerified: true }), /CONTACT_FORM_VERIFIED/);
+    const result = await buildSite({ ...formOptions, contactFormVerified: true });
     assert.equal(result.pages, 30);
+    const contact = await readFile(join(rootDirectory, 'apps/legal-site/_site/ja/contact/index.html'), 'utf8');
+    const mailOptions = {
+      rootDirectory, outputDirectory: join(rootDirectory, 'email-site'), mode: 'production',
+      contactMode: 'email', publicSupportEmail: 'support@example.com',
+      operatorPublicName: 'Sample Operator', approvedLegalVersion: '1.0.0',
+    };
+    await assert.rejects(buildSite({ ...mailOptions, contactFormVerified: true }), /PUBLIC_SUPPORT_EMAIL_VERIFIED/);
+    mailOptions.publicSupportEmailVerified = true;
+    assert.equal((await buildSite(mailOptions)).pages, 30);
+    for (const [directory, file, notice] of [
+      [legalDirectory, 'terms_ja.txt', '問い合わせフォームで受け付けます。'],
+      [siteLegalDirectory, 'website_privacy_en.txt', 'Use the PUBLIC FORM.'],
+      [siteLegalDirectory, 'website_privacy_en.txt', 'Do not put passwords in forms or emails.'],
+      [siteLegalDirectory, 'website_privacy_ko.txt', '양식이나 메일에 기재하지 마세요.'],
+      [legalDirectory, 'privacy_zh_Hans.txt', '通过网页表单受理咨询。'],
+      [siteLegalDirectory, 'commerce_ko.txt', '문의 양식으로 접수합니다.'],
+      [legalDirectory, 'privacy_ja.txt', 'https://api.example.org/v1/public/contact'],
+      [legalDirectory, 'terms_en.txt', 'See /v1/privacy-request-codes.'],
+      [siteLegalDirectory, 'website_privacy_ko.txt', 'https://api.example.org/v1/privacy-request-confirmations'],
+      [legalDirectory, 'privacy_ja.txt', 'アプリで発行した請求コードが必要です。'],
+      [legalDirectory, 'terms_en.txt', 'An in-app request\ncode is required.'],
+      [legalDirectory, 'privacy_en.txt', 'Use the request code issued by the app.'],
+      [legalDirectory, 'terms_ko.txt', '앱에서 발급한 요청 코드가 필요합니다.'],
+      [legalDirectory, 'terms_zh_Hans.txt', '请使用应用发出的请求代码。'],
+    ]) {
+      const path = join(directory, file);
+      await writeFile(path, '1.0.0 ' + notice);
+      await assert.rejects(buildSite(mailOptions), /CONTACT_MODE=email/);
+      await writeFile(path, 'Approved document 1.0.0.');
+    }
+    await writeFile(join(legalDirectory, 'terms_ja.txt'), '1.0.0 プラットフォーム。請求コードは送らないでください。');
+    await writeFile(join(legalDirectory, 'terms_en.txt'), '1.0.0 Information about the platform. Never email request codes.');
+    await writeFile(join(legalDirectory, 'terms_ko.txt'), '1.0.0 요청 코드는 보내지 마세요.');
+    await writeFile(join(legalDirectory, 'terms_zh_Hans.txt'), '1.0.0 请勿发送请求代码。');
+    assert.equal((await buildSite(mailOptions)).pages, 30);
+    await writeFile(join(legalDirectory, 'privacy_ja.txt'), '草案 1.0.0');
+    await assert.rejects(buildSite(mailOptions), /draft or unapproved/);
+    assert.match(contact, /href="mailto:support@example\.com"/);
+    assert.match(contact, /請求コード・会話本文・音声・購入証明は送らない/);
     const deletion = await readFile(
       join(rootDirectory, 'apps/legal-site/_site/ja/deletion/index.html'),
       'utf8',

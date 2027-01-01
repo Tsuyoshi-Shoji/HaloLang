@@ -70,7 +70,15 @@ Future<void> _open(
   ProfilePhotoPicker photoPicker = const _PhotoPicker(),
   RealtimeCallClient? realtimeCallClient,
   PrivacyRequestGateway? privacyRequests,
+  bool confirmExistingConsent = true,
 }) async {
+  final needsReconfirmation =
+      storage.values[LocalStartupRepository.tutorialKey] == 'true' &&
+      storage.values[LocalStartupRepository.consentKey] ==
+          currentLegalVersion &&
+      storage.values[ExternalAiConsent.storageKey] ==
+          ExternalAiConsent.noticeVersion &&
+      !storage.failReads;
   final dependencies = createDependencies(
     storage: storage,
     assets: documents ?? TestLegalBundle(),
@@ -84,13 +92,36 @@ Future<void> _open(
   await tester.pumpWidget(App(key: UniqueKey(), dependencies: dependencies));
   await tester.pump(const Duration(seconds: 3));
   await tester.pumpAndSettle();
+  if (needsReconfirmation && confirmExistingConsent) {
+    expect(find.byType(ExternalAiConsentScreen), findsOneWidget);
+    await _acceptExternalAi(tester);
+  }
 }
 
 Future<void> _finishTutorial(WidgetTester tester) async {
   for (var page = 0; page < 3; page++) {
-    await tester.drag(find.byType(PageView), const Offset(-350, 0));
+    await tester.fling(find.byType(PageView), const Offset(-120, 0), 1000);
     await tester.pumpAndSettle();
   }
+}
+
+Future<void> _scrollUntilVisible(
+  WidgetTester tester,
+  Finder target,
+  Finder scrollable, {
+  double delta = 160,
+}) async {
+  for (var i = 0; i < 50 && target.evaluate().isEmpty; i++) {
+    await tester.timedDrag(
+      scrollable,
+      Offset(0, -delta),
+      const Duration(milliseconds: 350),
+    );
+    await tester.pumpAndSettle();
+  }
+  expect(target, findsOneWidget);
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
 }
 
 Future<void> _submitSettings(WidgetTester tester) async {
@@ -98,10 +129,10 @@ Future<void> _submitSettings(WidgetTester tester) async {
     tester.element(find.byType(InitialSettingsScreen)),
   );
   final button = find.text(l10n.mockCompleteSetup);
-  await tester.scrollUntilVisible(
+  await _scrollUntilVisible(
+    tester,
     button,
-    180,
-    scrollable: find
+    find
         .descendant(
           of: find.byType(ListView),
           matching: find.byType(Scrollable),
@@ -184,19 +215,19 @@ void main() {
     await tester.ensureVisible(occupation);
     await tester.tap(occupation);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
+    await _scrollUntilVisible(
+      tester,
       find.text('官公庁・公務員（外交官・海外勤務含む）'),
-      200,
-      scrollable: find.byType(Scrollable).last,
+      find.byType(Scrollable).last,
     );
     await tester.tap(find.text('官公庁・公務員（外交官・海外勤務含む）').last);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('profile-birth-date')), findsNothing);
     final save = find.text('保存する');
-    await tester.scrollUntilVisible(
+    await _scrollUntilVisible(
+      tester,
       save,
-      200,
-      scrollable: find
+      find
           .descendant(
             of: find.byType(ProfileScreen),
             matching: find.byType(Scrollable),
@@ -224,17 +255,18 @@ void main() {
     await tester.ensureVisible(occupation);
     await tester.tap(occupation);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
+    await _scrollUntilVisible(
+      tester,
       find.text('選択しない'),
-      -200,
-      scrollable: find.byType(Scrollable).last,
+      find.byType(Scrollable).last,
+      delta: -160,
     );
     await tester.tap(find.text('選択しない').last);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
+    await _scrollUntilVisible(
+      tester,
       save,
-      200,
-      scrollable: find
+      find
           .descendant(
             of: find.byType(ProfileScreen),
             matching: find.byType(Scrollable),
@@ -262,6 +294,7 @@ void main() {
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage);
+    final writesBeforeNavigation = storage.writeCount;
     await tester.tap(find.text('設定'));
     await tester.pumpAndSettle();
     expect(find.text('サブスクリプション'), findsOneWidget);
@@ -271,7 +304,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SubscriptionScreen), findsOneWidget);
     expect(find.text('現在サービスを利用できません。時間をおいて再試行してください。'), findsWidgets);
-    expect(storage.writeCount, 0);
+    expect(storage.writeCount, writesBeforeNavigation);
   });
 
   testWidgets('通話設定を変更したとき、確認後に保存され再起動後も保持される', (tester) async {
@@ -564,10 +597,10 @@ void main() {
     }
     expect(find.text('生年月日'), findsNothing);
     final subscription = find.widgetWithText(ListTile, 'サブスクリプション');
-    await tester.scrollUntilVisible(
+    await _scrollUntilVisible(
+      tester,
       subscription,
-      150,
-      scrollable: find
+      find
           .descendant(
             of: find.byType(SettingScreen),
             matching: find.byType(Scrollable),
@@ -580,15 +613,16 @@ void main() {
     await tester.tap(find.byTooltip('戻る'));
     await tester.pumpAndSettle();
     final name = find.byKey(const ValueKey('setting-profile-card'));
-    await tester.scrollUntilVisible(
+    await _scrollUntilVisible(
+      tester,
       name,
-      -150,
-      scrollable: find
+      find
           .descendant(
             of: find.byType(SettingScreen),
             matching: find.byType(Scrollable),
           )
           .first,
+      delta: -160,
     );
     await tester.ensureVisible(name);
     await tester.pumpAndSettle();
@@ -605,13 +639,14 @@ void main() {
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage);
+    final writesBeforeNavigation = storage.writeCount;
     await tester.tap(find.text('設定'));
     await tester.pumpAndSettle();
     final legal = find.text('利用規約');
-    await tester.scrollUntilVisible(
+    await _scrollUntilVisible(
+      tester,
       legal,
-      200,
-      scrollable: find
+      find
           .descendant(
             of: find.byType(SettingScreen),
             matching: find.byType(Scrollable),
@@ -623,7 +658,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TermsScreen), findsOneWidget);
     expect(find.text('同意して続ける'), findsNothing);
-    expect(storage.writeCount, 0);
+    expect(storage.writeCount, writesBeforeNavigation);
     await tester.tap(find.byTooltip('戻る'));
     await tester.pumpAndSettle();
     expect(find.byType(SettingScreen), findsOneWidget);
@@ -719,6 +754,7 @@ void main() {
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage);
+    final writesBeforeNavigation = storage.writeCount;
     await tester.tap(find.text('設定'));
     await tester.pumpAndSettle();
     expect(find.text('お問い合わせ'), findsNothing);
@@ -734,7 +770,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(FeatureUnavailableScreen), findsOneWidget);
     }
-    expect(storage.writeCount, 0);
+    expect(storage.writeCount, writesBeforeNavigation);
   });
 
   testWidgets('問い合わせ導線は外部フォームを案内し、URL 未設定なら失敗を表示する', (tester) async {
@@ -775,12 +811,13 @@ void main() {
       ..values[LocalProfileRepository.profileKey] =
           '{"schemaVersion":1,"setupCompleted":true,"displayName":"名前","learningLanguage":"en","conversationMode":"daily"}';
     await _open(tester, storage);
+    final writesBeforeNavigation = storage.writeCount;
     await tester.tap(find.text('設定'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('チュートリアル'));
     await tester.pumpAndSettle();
     expect(find.byType(TutorialReadOnlyScreen), findsOneWidget);
-    expect(storage.writeCount, 0);
+    expect(storage.writeCount, writesBeforeNavigation);
     await tester.tap(find.byTooltip('戻る'));
     await tester.pumpAndSettle();
     expect(find.byType(SettingScreen), findsOneWidget);
@@ -813,7 +850,9 @@ void main() {
       currentLegalVersion,
     );
 
-    await _open(tester, storage);
+    await _open(tester, storage, confirmExistingConsent: false);
+    expect(find.byType(ExternalAiConsentScreen), findsOneWidget);
+    await _acceptExternalAi(tester);
     expect(find.byType(InitialSettingsScreen), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -832,10 +871,11 @@ void main() {
       conversationMode: ConversationMode.daily,
       occupation: null,
     ));
-    await _open(tester, storage);
+    await _open(tester, storage, confirmExistingConsent: false);
+    expect(find.byType(ExternalAiConsentScreen), findsOneWidget);
+    await _acceptExternalAi(tester);
     expect(find.byType(HomeScreen), findsOneWidget);
-    // チュートリアル完了・規約同意・外部 AI 同意・プロフィールの4回。
-    expect(storage.writeCount, 4);
+    expect(storage.writeCount, 6);
   });
 
   testWidgets('保存失敗のとき、各画面に留まり入力を保持して再試行できる', (tester) async {
@@ -979,7 +1019,12 @@ void main() {
 
     storage.values[ExternalAiConsent.storageKey] =
         ExternalAiConsent.noticeVersion;
-    await _open(tester, storage);
+    await _open(tester, storage, confirmExistingConsent: false);
+    router = GoRouter.of(tester.element(find.byType(ExternalAiConsentScreen)));
+    router.go('/home');
+    await tester.pumpAndSettle();
+    expect(find.byType(ExternalAiConsentScreen), findsOneWidget);
+    await _acceptExternalAi(tester);
     router = GoRouter.of(tester.element(find.byType(InitialSettingsScreen)));
     router.go('/home');
     await tester.pumpAndSettle();

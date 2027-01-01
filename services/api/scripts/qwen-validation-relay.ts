@@ -30,6 +30,7 @@ async function main(): Promise<void> {
   if (!Number.isInteger(port) || port < 1024 || port > 65_535) throw new Error('ポート番号が不正です。');
   // 件数・理由・所要時間だけを記録する（会話本文・音声・トークンは含めない）。
   const logPath = process.env.QWEN_VALIDATION_LOG_PATH;
+  if (!logPath?.trim()) throw new Error('検証通話の監視記録先が不足しています。');
   const pfxPath = takeSecret('TLS_PFX_PATH');
   const pfxPassword = takeSecret('TLS_PFX_PASSWORD');
   const workspace = takeSecret('QWEN_WORKSPACE');
@@ -71,13 +72,8 @@ async function main(): Promise<void> {
     },
     log: (event) => {
       const line = JSON.stringify({ at: new Date().toISOString(), ...event });
+      appendFileSync(logPath, `${line}\n`, 'utf8');
       console.log(line);
-      if (!logPath) return;
-      try {
-        appendFileSync(logPath, `${line}\n`, 'utf8');
-      } catch {
-        // ログ書き込みの失敗で通話制御を止めない。
-      }
     },
   });
 

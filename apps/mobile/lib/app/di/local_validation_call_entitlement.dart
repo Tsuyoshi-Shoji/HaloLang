@@ -4,6 +4,17 @@ import 'package:halolang/core/models/learning_preferences.dart';
 import 'package:halolang/core/network/api_client.dart';
 import 'package:halolang/features/setting/domain/entitlement_repository.dart';
 
+/// 通話画面だけで使用する。購入状態やチャットのプランには反映しない。
+class ClosedTestCallEntitlement implements EntitlementRepository {
+  const ClosedTestCallEntitlement(this._api);
+
+  final ApiClient _api;
+
+  @override
+  Future<Result<Plan>> fetchPlan() =>
+      _fetchValidationAccess(_api, '/v1/calls/access', Plan.premium);
+}
+
 class LocalValidationCallEntitlement implements EntitlementRepository {
   const LocalValidationCallEntitlement(this._api);
 

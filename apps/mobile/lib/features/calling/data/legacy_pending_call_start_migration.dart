@@ -30,13 +30,14 @@ class LegacyPendingCallStartMigration {
     final lock = this.lock;
     if (lock == null) return PendingCallStartMigrationResult.unavailable;
     try {
-      return await lock.runExclusive(_copyLocked);
+      return await lock.runExclusive(copyWhileLocked);
     } on Object {
       return PendingCallStartMigrationResult.unavailable;
     }
   }
 
-  Future<PendingCallStartMigrationResult> _copyLocked() async {
+  /// DBの初期化から照合まで呼び出し側が同一の排他を保持している場合に使う。
+  Future<PendingCallStartMigrationResult> copyWhileLocked() async {
     final oldRecord = await legacy.read();
     final current = await destination.read();
     if (oldRecord == null || oldRecord.isEmpty || current == '') {

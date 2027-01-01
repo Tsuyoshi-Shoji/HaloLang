@@ -26,6 +26,7 @@ interface Dependencies {
   readonly config: PersonaConfig;
   readonly startMonitor: (id: string) => Promise<void>;
   readonly wait: (ms: number) => Promise<void>;
+  readonly startEnabled?: boolean;
 }
 
 function response(statusCode: number, body: object): ValidationCallApiResponse {
@@ -52,9 +53,11 @@ export function createValidationCallApi(deps: Dependencies) {
       if (request.subject !== deps.allowedSubject) throw errors.notAvailable();
       if (await deps.repository.isBlocked(request.subject)) throw errors.notAvailable();
       if (request.method === 'GET' && request.path === '/v1/validation/call-access') {
+        if (deps.startEnabled !== true) throw errors.notAvailable();
         return response(200, { allowed: true });
       }
       if (request.method === 'POST' && request.path === '/v1/calls/sessions') {
+        if (deps.startEnabled !== true) throw errors.notAvailable();
         if (header(request.headers, 'content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
           throw errors.validation();
         }

@@ -253,6 +253,12 @@ class SettingScreen extends StatelessWidget {
                     ),
                     const Divider(indent: 16, endIndent: 16),
                     _SettingTile(
+                      icon: Icons.privacy_tip_outlined,
+                      label: context.l10n.settingExternalAiConsent,
+                      onTap: () => context.push('/setting/external-ai-consent'),
+                    ),
+                    const Divider(indent: 16, endIndent: 16),
+                    _SettingTile(
                       icon: Icons.receipt_long_outlined,
                       label: MaterialLocalizations.of(
                         context,

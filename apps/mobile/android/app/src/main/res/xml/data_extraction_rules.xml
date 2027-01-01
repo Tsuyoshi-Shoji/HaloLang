@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Android 12 以降のクラウドバックアップ・端末間移行。
-  会話 DB は no_backup に置くため対象外。secure storage（sharedpref）は暗号鍵・端末 ID を含むため除外する。
+  会話 DB と学習記録専用 DB は no_backup に置くため対象外。
+  設定用 app.sqlite は対象に残し、旧学習記録の移行・除去失敗や既存バックアップは別途扱う。
+  secure storage（sharedpref）は暗号鍵・端末 ID を含むため除外する。
 -->
 <data-extraction-rules>
     <cloud-backup>

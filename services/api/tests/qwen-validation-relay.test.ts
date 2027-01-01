@@ -285,10 +285,65 @@ describe('Qwen 検証通話中継', () => {
       .map(([event]) => event)
       .find((event) => event.event === 'qwen_validation_response_timing');
     expect(inputTiming).toMatchObject({
-      outcome: 'released',
+      outcome: 'release_pending',
       transcriptionMs: expect.any(Number),
       inputModerationMs: expect.any(Number),
     });
+  });
+
+  it('監視記録が開始前に失敗したら上流接続せず再接続も拒否する', async () => {
+    const context = setup();
+    context.log.mockImplementation(() => { throw new Error('test'); });
+    context.client.receive(startMessage);
+    await vi.waitFor(() => expect(context.client.closed).toBe(true));
+    expect(context.upstream.listenerCount('message')).toBe(0);
+    expect(context.client.sent).toContainEqual({ type: 'call.error', code: 'SERVICE_UNAVAILABLE' });
+    const next = new FakeSocket();
+    context.relay.handle(next);
+    expect(next.closed).toBe(true);
+    expect(next.sent).toContainEqual({ type: 'call.error', code: 'SERVICE_UNAVAILABLE' });
+  });
+
+  it('出力記録の失敗では検査済み音声も渡さず終了し、次の通話を拒否する', async () => {
+    const context = setup();
+    await connect(context);
+    await beginTurn(context);
+    context.log.mockImplementation((event) => {
+      if (event.event === 'qwen_validation_response_timing') throw new Error('test');
+    });
+    respond(context.upstream, 'r1', Buffer.alloc(480, 1));
+    await vi.waitFor(() => expect(context.client.closed).toBe(true));
+    expect(context.client.sent.some((event) => event.type === 'call.response')).toBe(false);
+    expect(context.upstream.terminated).toBe(true);
+    expect(context.signals.every((signal) => signal.aborted)).toBe(true);
+    const next = new FakeSocket();
+    context.relay.handle(next);
+    expect(next.closed).toBe(true);
+  });
+
+  it('接続確定の監視記録に失敗したら接続通知せず上流を停止する', async () => {
+    const context = setup();
+    context.log.mockImplementation((event) => {
+      if (event.event === 'qwen_validation_call_started') throw new Error('test');
+    });
+    await connect(context);
+    expect(context.upstream.terminated).toBe(true);
+    expect(context.client.sent.some((event) => event.type === 'call.connected')).toBe(false);
+    expect(context.client.sent).toContainEqual({ type: 'call.error', code: 'SERVICE_UNAVAILABLE' });
+  });
+
+  it('終了記録が失敗しても停止と解放を完了し、次の通話を拒否する', async () => {
+    const context = setup();
+    await connect(context);
+    context.log.mockImplementation((event) => {
+      if (event.event === 'qwen_validation_call_ended') throw new Error('test');
+    });
+    context.client.receive({ type: 'call.end' });
+    expect(context.upstream.terminated).toBe(true);
+    expect(context.relay.hasActiveCall).toBe(false);
+    const next = new FakeSocket();
+    context.relay.handle(next);
+    expect(next.closed).toBe(true);
   });
 
   it('入力が不合格なら応答を生成せず、上流の会話履歴ごと終了する', async () => {

@@ -4,9 +4,15 @@ enum ExternalAiConsentDecision { accepted, declined }
 
 final class ExternalAiConsentState {
   const ExternalAiConsentState({
+    this.statusLoadStatus = OperationStatus.initial,
+    this.consentStatus,
     this.saveStatus = OperationStatus.initial,
     this.decision,
   });
+
+  final OperationStatus statusLoadStatus;
+
+  final ExternalAiConsentStatus? consentStatus;
 
   final OperationStatus saveStatus;
 
@@ -16,9 +22,12 @@ final class ExternalAiConsentState {
   @override
   bool operator ==(Object other) =>
       other is ExternalAiConsentState &&
+      other.statusLoadStatus == statusLoadStatus &&
+      other.consentStatus == consentStatus &&
       other.saveStatus == saveStatus &&
       other.decision == decision;
 
   @override
-  int get hashCode => Object.hash(saveStatus, decision);
+  int get hashCode =>
+      Object.hash(statusLoadStatus, consentStatus, saveStatus, decision);
 }

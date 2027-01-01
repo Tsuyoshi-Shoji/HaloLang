@@ -26,6 +26,11 @@ const _socketErrorMarker = '__socketError';
 
 void main() {
   final cases = <String, List<Map<String, Object?>>>{
+    '重複した接続通知': [
+      {'type': 'call.connected'},
+      {'type': 'call.input_stopped'},
+      {'type': 'call.response', 'audio': 'AQI=', 'transcript': '遅延応答'},
+    ],
     '未承認の生音声': [
       {'type': 'call.audio', 'audio': 'AQI='},
       {'type': 'call.input_stopped'},

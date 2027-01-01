@@ -14,6 +14,37 @@ class ExternalAiConsentCubit extends Cubit<ExternalAiConsentState> {
 
   final ExternalAiConsent _consent;
 
+  Future<void> loadStatus() async {
+    if (state.statusLoadStatus == OperationStatus.loading) return;
+    emit(
+      ExternalAiConsentState(
+        statusLoadStatus: OperationStatus.loading,
+        consentStatus: state.consentStatus,
+        saveStatus: state.saveStatus,
+        decision: state.decision,
+      ),
+    );
+    final result = await _consent.status();
+    if (isClosed) return;
+    switch (result) {
+      case Success(value: final status):
+        emit(
+          ExternalAiConsentState(
+            statusLoadStatus: OperationStatus.success,
+            consentStatus: status,
+          ),
+        );
+      case Failure():
+        emit(
+          ExternalAiConsentState(
+            statusLoadStatus: OperationStatus.failure,
+            saveStatus: state.saveStatus,
+            decision: state.decision,
+          ),
+        );
+    }
+  }
+
   Future<void> accept() => _save(ExternalAiConsentDecision.accepted);
 
   Future<void> decline() => _save(ExternalAiConsentDecision.declined);
@@ -25,6 +56,8 @@ class ExternalAiConsentCubit extends Cubit<ExternalAiConsentState> {
     }
     emit(
       ExternalAiConsentState(
+        statusLoadStatus: state.statusLoadStatus,
+        consentStatus: state.consentStatus,
         saveStatus: OperationStatus.loading,
         decision: decision,
       ),
@@ -36,8 +69,18 @@ class ExternalAiConsentCubit extends Cubit<ExternalAiConsentState> {
         await _consent.declineCurrentNotice(),
     };
     if (isClosed) return;
+    final consentStatus = result is Success<void>
+        ? switch (decision) {
+            ExternalAiConsentDecision.accepted =>
+              ExternalAiConsentStatus.accepted,
+            ExternalAiConsentDecision.declined =>
+              ExternalAiConsentStatus.declined,
+          }
+        : state.consentStatus;
     emit(
       ExternalAiConsentState(
+        statusLoadStatus: state.statusLoadStatus,
+        consentStatus: consentStatus,
         saveStatus: result is Success<void>
             ? OperationStatus.success
             : OperationStatus.failure,

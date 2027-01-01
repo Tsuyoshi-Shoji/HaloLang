@@ -5,9 +5,13 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
+import 'package:halolang/core/storage/external_ai_consent.dart';
 import 'package:halolang/features/chat/data/dio_ai_chat_client.dart';
 import 'package:halolang/features/chat/domain/ai_chat_client.dart';
 import 'package:halolang/features/chat/domain/chat_message.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _Gate extends Mock implements ExternalAiSendGate {}
 
 class _CommercialAuthorizer implements ChatRequestAuthorizer {
   @override
@@ -17,11 +21,14 @@ class _CommercialAuthorizer implements ChatRequestAuthorizer {
 }
 
 class _CaptureAdapter implements HttpClientAdapter {
-  _CaptureAdapter({this.error});
+  _CaptureAdapter({this.error, this.stream});
+
+  final StreamController<Uint8List>? stream;
 
   final ({int status, String code, int? retrySeconds})? error;
   late RequestOptions request;
   Object? payload;
+  int sends = 0;
 
   @override
   void close({bool force = false}) {}
@@ -33,7 +40,12 @@ class _CaptureAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     request = options;
+    sends++;
     payload = jsonDecode(await utf8.decoder.bind(requestStream!).join());
+    if (stream case final incoming?) {
+      unawaited(cancelFuture?.then((_) => incoming.close()));
+      return ResponseBody(incoming.stream, 200);
+    }
     if (error case final failure?) {
       return ResponseBody.fromString(
         jsonEncode({
@@ -74,6 +86,65 @@ class _BlockingAuthorizer implements ChatRequestAuthorizer {
 }
 
 void main() {
+  for (final permittedSends in [0, 1]) {
+    test('認証後の同意確認で拒否された場合、送信回数は$permittedSends回に留まる', () async {
+      final adapter = _CaptureAdapter(
+        error: (status: 401, code: 'UNAUTHENTICATED', retrySeconds: null),
+      );
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.test'))
+        ..httpClientAdapter = adapter;
+      final gate = _Gate();
+      when(gate.allowsExternalSend).thenAnswer((_) async {
+        if (permittedSends == 0) throw StateError('同意を読み取れません');
+        return adapter.sends < permittedSends;
+      });
+      final client = DioAiChatClient(
+        dio,
+        _CommercialAuthorizer(),
+        externalAiGate: gate,
+      );
+      await expectLater(
+        client.generateResponse(_request).toList(),
+        throwsA(
+          isA<ChatApiException>().having(
+            (error) => error.kind,
+            'kind',
+            ChatFailureKind.externalAiConsentRequired,
+          ),
+        ),
+      );
+      expect(adapter.sends, permittedSends);
+    });
+  }
+
+  testWidgets('コメントだけが続いて生成が進まないとき、再送せずタイムアウトする', (tester) async {
+    final incoming = StreamController<Uint8List>();
+    final dio = Dio(BaseOptions(baseUrl: 'https://example.test'))
+      ..httpClientAdapter = _CaptureAdapter(stream: incoming);
+    final client = DioAiChatClient(dio, _CommercialAuthorizer());
+    final result = expectLater(
+      client.generateResponse(_request).toList(),
+      throwsA(
+        isA<ChatApiException>().having(
+          (error) => error.kind,
+          'kind',
+          ChatFailureKind.timeout,
+        ),
+      ),
+    );
+    await tester.pump();
+    incoming.add(
+      utf8.encode('event: response.started\ndata: {"requestId":"request"}\n\n'),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 45));
+    incoming.add(utf8.encode(': keep-alive\n\n'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 16));
+    expect(incoming.hasListener, isFalse);
+    await result;
+  });
+
   for (final (status, code, retrySeconds, expectedKind) in [
     (429, 'FREE_MONTHLY_COST_LIMIT', 86400, ChatFailureKind.freeMonthlyBudget),
     (429, 'RATE_LIMITED', 60, ChatFailureKind.rateLimited),

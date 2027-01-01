@@ -2,11 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:halolang/core/device/domain/device_attestation.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
+import 'package:halolang/core/models/unique_id.dart';
+import 'package:halolang/core/network/api_client.dart';
+import 'package:halolang/features/calling/application/call_start_coordinator.dart';
 import 'package:halolang/features/calling/data/realtime_socket.dart';
+import 'package:halolang/features/calling/domain/call_start_permit.dart';
 import 'package:halolang/features/calling/domain/realtime_call_client.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+
+part 'closed_test_call_client.dart';
 
 class WebSocketRealtimeCallClient
     implements
@@ -31,7 +38,15 @@ class WebSocketRealtimeCallClient
     required this._authorizer,
     required this._localCaBase64,
     required this._socketConnector,
-  });
+  }) {
+    if (_endpoint.scheme != 'wss' ||
+        _endpoint.host.isEmpty ||
+        _endpoint.userInfo.isNotEmpty ||
+        _endpoint.hasQuery ||
+        _endpoint.hasFragment) {
+      throw ArgumentError('通話中継には認証情報やクエリを含まないWSS URLが必要です。');
+    }
+  }
 
   final Uri _endpoint;
   final AccessTokenProvider _authorizer;
@@ -48,6 +63,10 @@ class WebSocketRealtimeCallClient
   Future<void>? _closeOperation;
   RealtimeCallFailureKind? _connectionFailure;
   bool _isConnected = false;
+  bool _startSent = false;
+  bool _usesPermit = false;
+  bool _collectFeedback = false;
+  int _responseSequence = 0;
   bool _isClosing = false;
   bool _microphoneEnabled = false;
   bool _awaitingResponse = false;
@@ -64,35 +83,89 @@ class WebSocketRealtimeCallClient
 
   @override
   Future<void> connect(RealtimeCallRequest request) async {
-    if (_channel != null) {
+    if (!kDebugMode ||
+        !const {
+          'localhost',
+          '127.0.0.1',
+          '10.0.2.2',
+        }.contains(_endpoint.host) ||
+        _endpoint.path != '/v1/validation/qwen-call') {
+      throw const RealtimeCallException(RealtimeCallFailureKind.notConfigured);
+    }
+    await _connect(request);
+  }
+
+  Future<void> _connect(
+    RealtimeCallRequest request, {
+    CallStartPermit? permit,
+    Future<bool> Function()? canStart,
+  }) async {
+    if (_connected != null || _closeOperation != null) {
       throw const RealtimeCallException(RealtimeCallFailureKind.protocol);
     }
     _isConnected = false;
+    _startSent = false;
+    _usesPermit = permit != null;
+    _collectFeedback = request.collectFeedback;
+    _responseSequence = 0;
     _isClosing = false;
     _connectionFailure = null;
     _terminalFailure = false;
     _turnResolved = false;
-    final accessToken = await _authorizer.accessToken();
     final connected = Completer<void>();
     _connected = connected;
     try {
+      final accessToken = await _authorizer.accessToken();
+      // 認証やソケットの準備中に終了した通話を遅れて開始しない。
+      if (_connected != connected || accessToken.isEmpty) {
+        throw const RealtimeCallException(RealtimeCallFailureKind.connection);
+      }
       final channel = _socketConnector(
         _endpoint,
         localCaBase64: _localCaBase64,
       );
       _channel = channel;
       _subscription = channel.stream.listen(
-        _handleMessage,
+        (value) => _handleMessage(value, accessToken),
         onError: _handleSocketError,
         onDone: _handleSocketClosed,
         cancelOnError: false,
       );
       await channel.ready.timeout(const Duration(seconds: 10));
+      if (permit != null && _connected == connected) {
+        if (canStart == null || !await canStart()) {
+          throw const RealtimeCallException(
+            RealtimeCallFailureKind.notAuthorized,
+          );
+        }
+        if (permit.expiresAtMs <= DateTime.now().millisecondsSinceEpoch) {
+          throw const RealtimeCallException(
+            RealtimeCallFailureKind.sessionExpired,
+          );
+        }
+      }
+      if (_connected != connected || _isClosing || _terminalFailure) {
+        throw RealtimeCallException(
+          _connectionFailure ?? RealtimeCallFailureKind.connection,
+        );
+      }
+      if (!_allowExchange()) {
+        throw const RealtimeCallException(
+          RealtimeCallFailureKind.notAuthorized,
+        );
+      }
+      _startSent = true;
       channel.sink.add(
         jsonEncode({
           'type': 'call.start',
           'accessToken': accessToken,
-          'appCheckToken': '',
+          if (permit == null)
+            'appCheckToken': ''
+          else ...{
+            'callId': permit.callId,
+            'startPermit': permit.permit,
+            'idempotencyKey': createUniqueId(),
+          },
           'learningLanguage': _languageCode(request.learningLanguage),
           'conversationMode': request.conversationMode.name,
           'voiceType': request.voiceType.name,
@@ -100,16 +173,23 @@ class WebSocketRealtimeCallClient
         }),
       );
       await connected.future.timeout(const Duration(seconds: 30));
+      if (_connected != connected || _isClosing) {
+        throw const RealtimeCallException(RealtimeCallFailureKind.connection);
+      }
       final failure = _connectionFailure;
       if (failure != null) throw RealtimeCallException(failure);
+    } on DeviceTokenException catch (error) {
+      if (_connected == connected) await _closeSocket();
+      throw RealtimeCallException(switch (error.failure) {
+        DeviceTokenFailure.rateLimited => RealtimeCallFailureKind.rateLimited,
+        DeviceTokenFailure.unsupported => RealtimeCallFailureKind.notAuthorized,
+        DeviceTokenFailure.unavailable => RealtimeCallFailureKind.unavailable,
+      });
     } on RealtimeCallException {
-      await _closeSocket();
+      if (_connected == connected) await _closeSocket();
       rethrow;
-    } on TimeoutException {
-      await _closeSocket();
-      throw const RealtimeCallException(RealtimeCallFailureKind.connection);
     } on Object {
-      await _closeSocket();
+      if (_connected == connected) await _closeSocket();
       throw const RealtimeCallException(RealtimeCallFailureKind.connection);
     }
   }
@@ -128,10 +208,28 @@ class WebSocketRealtimeCallClient
         bytes.length.isOdd) {
       return;
     }
-    channel.sink.add(
-      jsonEncode({'type': 'input_audio.append', 'audio': base64Encode(bytes)}),
-    );
+    if (!_allowExchange()) return;
+    if (bytes.length > 960000) {
+      _fail(RealtimeCallFailureKind.protocol);
+      return;
+    }
+    for (var offset = 0; offset < bytes.length; offset += 32000) {
+      final end = offset + 32000;
+      final chunk = Uint8List.sublistView(
+        bytes,
+        offset,
+        end > bytes.length ? bytes.length : end,
+      );
+      channel.sink.add(
+        jsonEncode({
+          'type': 'input_audio.append',
+          'audio': base64Encode(chunk),
+        }),
+      );
+    }
   }
+
+  bool _allowExchange() => true;
 
   @override
   void setTurnGuard(int? Function() currentGeneration) {
@@ -181,6 +279,7 @@ class WebSocketRealtimeCallClient
         _turnGuard?.call() == null) {
       return;
     }
+    if (!_allowExchange()) return;
     _channel?.sink.add(jsonEncode({'type': 'call.input.resume'}));
     _awaitingResponse = false;
     _canResume = false;
@@ -193,7 +292,10 @@ class WebSocketRealtimeCallClient
 
   Future<void> _close() async {
     final channel = _channel;
-    if (channel == null) return;
+    if (channel == null) {
+      _connected = null;
+      return;
+    }
     var stopConfirmed = true;
     if (_isConnected && !_isClosing) {
       _isClosing = true;
@@ -217,7 +319,7 @@ class WebSocketRealtimeCallClient
     }
   }
 
-  void _handleMessage(Object? value) {
+  void _handleMessage(Object? value, String accessToken) {
     if (_terminalFailure && !_isClosing) return;
     if (value is! String) {
       _fail(RealtimeCallFailureKind.protocol);
@@ -236,8 +338,23 @@ class WebSocketRealtimeCallClient
     }
     if (_terminalFailure && decoded['type'] != 'call.ended') return;
     if (_isClosing && decoded['type'] != 'call.ended') return;
+    if (decoded['type'] != 'call.ended' &&
+        decoded['type'] != 'call.error' &&
+        !_allowExchange()) {
+      return;
+    }
+    if (!_isConnected &&
+        decoded['type'] != 'call.connected' &&
+        decoded['type'] != 'call.error') {
+      _fail(RealtimeCallFailureKind.protocol);
+      return;
+    }
     switch (decoded['type']) {
       case 'call.connected':
+        if (!_startSent || _isConnected) {
+          _fail(RealtimeCallFailureKind.protocol);
+          return;
+        }
         _isConnected = true;
         final connected = _connected;
         if (connected != null && !connected.isCompleted) connected.complete();
@@ -252,7 +369,11 @@ class WebSocketRealtimeCallClient
       case 'call.transcript':
         final role = decoded['role'];
         final text = decoded['text'];
-        if (role != 'user' || text is! String || text.isEmpty) {
+        if ((_usesPermit &&
+                (!_collectFeedback || !_awaitingResponse || _turnResolved)) ||
+            role != 'user' ||
+            text is! String ||
+            text.isEmpty) {
           _fail(RealtimeCallFailureKind.protocol);
           return;
         }
@@ -266,6 +387,7 @@ class WebSocketRealtimeCallClient
         final transcript = decoded['transcript'];
         if (!_awaitingResponse ||
             _turnResolved ||
+            (_usesPermit && decoded['sequence'] != _responseSequence + 1) ||
             audio is! String ||
             audio.length > 1_920_000 ||
             (transcript != null && transcript is! String)) {
@@ -279,6 +401,7 @@ class WebSocketRealtimeCallClient
             return;
           }
           _turnResolved = true;
+          _responseSequence++;
           if (transcript case final String text when text.isNotEmpty) {
             _events.add(
               RealtimeCallTranscript(
@@ -310,11 +433,22 @@ class WebSocketRealtimeCallClient
         final code = decoded['code'];
         final kind = switch (code) {
           'CALL_NOT_AUTHORIZED' => RealtimeCallFailureKind.notAuthorized,
+          'UNAUTHENTICATED' => RealtimeCallFailureKind.sessionExpired,
+          'RATE_LIMITED' ||
+          'USAGE_LIMITED' => RealtimeCallFailureKind.rateLimited,
+          'CALL_BUSY' ||
+          'CALL_CAPACITY' => RealtimeCallFailureKind.callCapacity,
+          'CALL_MONTHLY_COST_LIMIT' => RealtimeCallFailureKind.monthlyCostLimit,
+          'FEATURE_PAUSED' => RealtimeCallFailureKind.featurePaused,
           'SAFETY_CHECK_UNAVAILABLE' =>
             RealtimeCallFailureKind.safetyCheckUnavailable,
           'SERVICE_UNAVAILABLE' => RealtimeCallFailureKind.unavailable,
           _ => RealtimeCallFailureKind.connection,
         };
+        // 失敗通知を受けた側が即座に切断しても、失効した鍵を再利用しない。
+        if (kind == RealtimeCallFailureKind.sessionExpired) {
+          _authorizer.invalidate(accessToken);
+        }
         _fail(kind);
       default:
         _fail(RealtimeCallFailureKind.protocol);
@@ -341,11 +475,11 @@ class WebSocketRealtimeCallClient
   void _fail(RealtimeCallFailureKind kind) {
     if (_terminalFailure) return;
     _terminalFailure = true;
+    _connectionFailure = kind;
     _resumeTimer?.cancel();
     _microphoneEnabled = false;
     _events.add(RealtimeCallFailed(kind));
     if (!_isConnected) {
-      _connectionFailure = kind;
       final connected = _connected;
       if (connected != null && !connected.isCompleted) connected.complete();
     }
@@ -353,6 +487,9 @@ class WebSocketRealtimeCallClient
 
   Future<void> _closeSocket() async {
     _isClosing = true;
+    final connected = _connected;
+    _connected = null;
+    if (connected != null && !connected.isCompleted) connected.complete();
     _resumeTimer?.cancel();
     _resumeTimer = null;
     _microphoneEnabled = false;
@@ -361,12 +498,13 @@ class WebSocketRealtimeCallClient
     _pendingPlaybackId = null;
     final channel = _channel;
     _channel = null;
-    await _subscription?.cancel();
+    final subscription = _subscription;
     _subscription = null;
+    _isConnected = false;
+    await subscription?.cancel();
     if (channel != null) {
       await channel.sink.close();
     }
-    _isConnected = false;
   }
 
   String _languageCode(LearningLanguage language) => switch (language) {

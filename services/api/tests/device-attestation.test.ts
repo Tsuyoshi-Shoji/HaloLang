@@ -144,6 +144,8 @@ describe('Apple App Attest', () => {
 });
 
 describe('Play Integrity', () => {
+  const certificate = Buffer.alloc(32, 0xfb);
+  const digest = certificate.toString('base64url');
   const packageName = 'com.example.halolang';
   const now = Date.UTC(2026, 11, 1);
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -170,7 +172,7 @@ describe('Play Integrity', () => {
         appIntegrity: {
           appRecognitionVerdict: 'PLAY_RECOGNIZED',
           packageName,
-          certificateSha256Digest: ['expected-digest'],
+          certificateSha256Digest: [digest],
           ...overrides.app,
         },
         deviceIntegrity: {
@@ -208,13 +210,24 @@ describe('Play Integrity', () => {
   }
 
   it('Google の判定が条件を満たす場合だけ受け付け、アクセストークンは再利用する', async () => {
-    const { verifier, fetch } = setup(payload(), 200, ['expected-digest']);
+    const { verifier, fetch } = setup(payload(), 200, [digest]);
     await expect(verifier.verify(input)).resolves.toBeUndefined();
     await expect(verifier.verify(input)).resolves.toBeUndefined();
     expect(fetch.mock.calls.filter(([url]) => String(url).includes('oauth2'))).toHaveLength(1);
   });
 
+  it.each([certificate.toString('base64'), certificate.toString('hex'), Array(32).fill('FB').join(':')])(
+    '同じ配布署名の表記差を許容する（%s）', async (value) => {
+      await expect(setup(payload(), 200, [value]).verifier.verify(input)).resolves.toBeUndefined();
+    },
+  );
+
+  it('署名証明書の不正な設定を無視して認証を続行しない', () => {
+    expect(() => setup(payload(), 200, [digest, 'FB:FB'])).toThrow('SHA-256');
+  });
+
   it.each([
+    ['証明書が文字列ではない', payload({ app: { certificateSha256Digest: [[digest]] } })],
     ['nonce が異なる', payload({ request: { nonce: clientDataHash(challenge, randomUUID()).toString('base64url') } })],
     ['要求元パッケージが異なる', payload({ request: { requestPackageName: 'com.example.other' } })],
     ['アプリのパッケージが異なる', payload({ app: { packageName: 'com.example.other' } })],
@@ -222,10 +235,10 @@ describe('Play Integrity', () => {
     ['判定時刻がない', payload({ request: { timestampMillis: undefined } })],
     ['Play で認識されていないアプリ', payload({ app: { appRecognitionVerdict: 'UNRECOGNIZED_VERSION' } })],
     ['MEETS_DEVICE_INTEGRITY がない', payload({ device: { deviceRecognitionVerdict: ['MEETS_BASIC_INTEGRITY'] } })],
-    ['署名証明書が一致しない', payload({ app: { certificateSha256Digest: ['other-digest'] } })],
+    ['署名証明書が一致しない', payload({ app: { certificateSha256Digest: [Buffer.alloc(32).toString('base64url')] } })],
     ['判定結果がない', {}],
   ])('%s場合は拒否する', async (_name, decoded) => {
-    const { verifier } = setup(decoded, 200, ['expected-digest']);
+    const { verifier } = setup(decoded, 200, [digest]);
     await expectAttestationError(verifier.verify(input), 'invalid');
   });
 

@@ -12,6 +12,9 @@
     "lint": "eslint . --no-error-on-unmatched-pattern",
     "test": "vitest run --passWithNoTests",
     "api:dev": "tsx services/api/src/local-server.ts",
+    "api:build:settlement": "esbuild services/api/src/qwen-settlement-scheduler.ts --bundle --platform=node --target=node24 --format=cjs --outfile=services/api/build/settlement/index.cjs",
+    "api:build:settlement:candidate": "esbuild services/api/src/qwen-settlement-scheduler.ts services/api/src/qwen-settlement-consumer.ts --bundle --platform=node --target=node24 --format=cjs --outdir=services/api/build/settlement-candidate",
+    "api:check:settlement:candidate": "node services/api/scripts/check-settlement-candidate.mjs",
     "api:probe:webrtc": "tsx services/api/scripts/webrtc-probe.ts",
     "api:build": "esbuild services/api/src/lambda.ts services/api/src/contact-admin-lambda.ts services/api/src/validation-call-lambda.ts services/api/src/validation-call-monitor.ts services/api/src/validation-call-watchdog.ts services/api/src/sales-admin-lambda.ts services/api/src/cost-guard-admin-lambda.ts services/api/src/store-notification-worker.ts services/api/src/store-reconciliation-scheduler.ts --bundle --platform=node --target=node24 --format=cjs --outdir=services/api/dist && node services/api/scripts/copy-persona-config.mjs"
   },

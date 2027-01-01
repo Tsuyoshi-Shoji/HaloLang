@@ -159,6 +159,10 @@ void main() {
     }
 
     await openConfirmation();
+    expect(
+      find.textContaining('all chat and call daily reviews for every date'),
+      findsOneWidget,
+    );
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
     await tester.pumpAndSettle();
     expect(sessions.findConversation(conversationID), isNotNull);
@@ -349,6 +353,8 @@ void main() {
     }
 
     Future<void> send(String text) async {
+      await tester.tap(find.byType(TextField));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), text);
       await tester.pump();
       await tester.tap(find.byTooltip('Send message'));
@@ -541,7 +547,7 @@ class _ChatTestAssetBundle extends CachingAssetBundle {
   })!;
   static final _pixel = Uint8List.fromList(
     base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/MjYAAAAASUVORK5CYII=',
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
     ),
   );
 

@@ -9,6 +9,10 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get supportEmailInstructions =>
+      'For support or help with a privacy request, email us in Japanese at the address below. Do not send conversations, audio, proof of purchase, request codes, device IDs, passwords or credentials. Sending an email alone does not verify your identity or complete a deletion request.';
+
+  @override
   String get privacyRequestTitle => 'Contact and privacy requests';
 
   @override
@@ -605,10 +609,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatDeleteConfirmation =>
-      'This conversation and all its messages will be deleted.';
+      'This conversation and its messages, and all chat and call daily reviews for every date, will be deleted. Reviews including other conversations will also be deleted.';
 
   @override
-  String get chatDeleteFailed => 'Could not delete the conversation.';
+  String get chatDeleteFailed =>
+      'Deletion could not be completed. Reopen the app and check; if the conversation remains, delete it again.';
 
   @override
   String get chatDataSharingTitle => 'Share chat messages with AI';
@@ -686,6 +691,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get videoCallQwenValidationNotice =>
       'This is a validation call. While the microphone is on, audio is sent through a validation relay on a PC to Alibaba Cloud Model Studio (Qwen Realtime, Singapore), which automatically detects when you finish speaking. Muting stops audio transmission. Qwen\'s input transcription is checked with OpenAI Moderation, and a reply is generated only if it passes. The AI reply text is also checked before the complete audio reply is played. The HaloLang relay does not store audio or conversation content (each service handles data under its own terms). Your consent is saved on this device, and we will ask again if important details change.';
+
+  @override
+  String get videoCallClosedTestNotice =>
+      'During this closed test, microphone audio goes through the HaloLang relay to Alibaba Cloud Model Studio (Qwen Realtime, Singapore). OpenAI Moderation checks input transcripts and AI replies before playback. Only approved replies play. Mute to stop sending audio. Consent and call history are saved on this device.';
 
   @override
   String get videoCallOnDeviceNotice =>
@@ -972,7 +981,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatServerDeleteConfirmation =>
-      'Delete this conversation and its messages from both this device and the server.';
+      'Delete this conversation and its messages from this device and the server, and all chat and call daily reviews for every date, including reviews of other conversations.';
 
   @override
   String get chatHistorySavedOnServer =>
@@ -1490,7 +1499,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get learningRecordsDescription =>
-      'Records the scenes, vocabulary, and feedback hints from occupation scenario chats on Standard / Premium. Nothing new is recorded on the Free plan, but you can still view and delete existing records. Conversation text is not saved. Records are deleted automatically one year after last use. Deleting chat history does not delete learning records, so delete them here. Deleting your account also deletes learning records.';
+      'Records the scenes, vocabulary, and feedback hints from occupation scenario chats on Standard / Premium. Nothing new is recorded on the Free plan, but you can still view and delete existing records. Conversation text is not saved. Records are deleted automatically 180 days after last use. Deleting chat history does not delete learning records, so delete them here.';
 
   @override
   String get learningRecordsEmpty =>
@@ -1601,6 +1610,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'HaloLang\'s AI conversation features send what you enter to external AI services for processing. HaloLang does not use the content you send for training or quality improvement. See the privacy policy for how external AI services handle it.';
 
   @override
+  String get externalAiConsentSessionNotice =>
+      'After you agree, we will ask for your consent again when the app restarts.';
+
+  @override
   String get externalAiConsentChatTitle => 'Chat';
 
   @override
@@ -1650,6 +1663,46 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get externalAiConsentOpen => 'Review external AI processing';
+
+  @override
+  String get settingExternalAiConsent => 'External AI consent';
+
+  @override
+  String get externalAiConsentSettingsTitle => 'External AI consent';
+
+  @override
+  String get externalAiConsentSettingsDescription =>
+      'You can review or withdraw consent to external AI processing here. Withdrawal stops future external AI requests for chat, calls, and reviews. Content already sent may not be recoverable. Local chat history and review results remain on this device until you delete them or their retention period expires.';
+
+  @override
+  String get externalAiConsentStatusHeading => 'Current consent status';
+
+  @override
+  String get externalAiConsentStatusAccepted => 'Consent given';
+
+  @override
+  String get externalAiConsentStatusDeclined => 'Consent not given';
+
+  @override
+  String get externalAiConsentStatusNotAnswered => 'Not answered';
+
+  @override
+  String get externalAiConsentStatusReconsentRequired =>
+      'Please review your consent to external AI processing again.';
+
+  @override
+  String get externalAiConsentSettingsLoadFailed =>
+      'Could not check consent status. Please try again. External AI requests are not allowed when the status cannot be checked.';
+
+  @override
+  String get externalAiConsentSettingsRetry => 'Check status again';
+
+  @override
+  String get externalAiConsentWithdraw => 'Withdraw external AI consent';
+
+  @override
+  String get externalAiConsentWithdrawn =>
+      'Consent withdrawn. Future external AI requests are stopped.';
 
   @override
   String get chatExternalAiConsentRequired =>

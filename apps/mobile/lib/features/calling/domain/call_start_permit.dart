@@ -58,6 +58,16 @@ abstract interface class PendingCallStartStore {
   Future<bool> clearIfMatches(String value);
 }
 
+/// 旧保留の移行を伴う解除には、排他と認証済みの終端状態を要求する。
+abstract interface class MigratingPendingCallStartStore
+    implements PendingCallStartStore {
+  Future<bool> clearAfterRecovery(
+    String value,
+    CallRecoveryStatus status,
+    PendingCallStartLock lock,
+  );
+}
+
 /// 別 isolate やプロセスを含めて操作全体を排他する。
 abstract interface class PendingCallStartLock {
   Future<T> runExclusive<T>(Future<T> Function() operation);

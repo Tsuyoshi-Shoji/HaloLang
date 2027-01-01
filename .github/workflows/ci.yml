@@ -37,6 +37,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run api:build
+      - run: npm run api:build:settlement:candidate
+      - run: npm run api:check:settlement:candidate
 
   analyze-and-test:
     runs-on: ubuntu-latest

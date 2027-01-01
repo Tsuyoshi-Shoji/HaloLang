@@ -1,5 +1,7 @@
 # HaloLang 公開情報サイト
 
+> 2027-01-02 のクローズドテスト方針ではメール受付のみを検討し、旧フォーム・請求コード・問い合わせAPIは稼働させません。以下のフォーム運用・Workspace・代理担当の記述は旧設計の参考であり、現行の受入手順ではありません。実際のメール運用・本人照合・公開は未受入です。[現行の棚卸しと机上検証](../../docs/plans/closed-test-legal-data-safety-review.md#fleet-legal-20270102)を優先します。
+
 `apps/legal-site/` は利用規約・アプリのプライバシー情報・Webサイト閲覧者向けプライバシー告知・特定商取引法に基づく表記・データ削除と個人情報請求の案内・問い合わせ先を配信する、依存パッケージ不要の静的サイトです。アプリ規約とプライバシーの本文は `apps/mobile/assets/legal/` を唯一の原本として共有し、Webサイト専用文書は `apps/legal-site/legal-documents/` に置きます。
 
 ## ローカル確認
@@ -23,6 +25,9 @@ node apps/legal-site/scripts/build.mjs --mode preview --out-dir apps/legal-site/
 |---|---|
 | `LEGAL_SITE_APPROVED` | 法務承認と公開窓口の確認が完了した後だけ `true` |
 | `APPROVED_LEGAL_VERSION` | アプリで承認する正式な文書版 |
+| `CONTACT_MODE` | 既定は `form`。承認済みの公開メールだけを案内する場合は `email` |
+| `PUBLIC_SUPPORT_EMAIL_VERIFIED` | メール専用時、受信・返信と運用担当を確認してから `true` |
+| `CONTACT_FORM_VERIFIED` | フォーム使用時、受付と削除請求の運用受入後に `true` |
 | `CONTACT_FORM_URL` | 公開フォームの HTTPS URL（クエリ・フラグメントなし） |
 | `CONTACT_API_ORIGIN` | 公開受付 API の HTTPS origin（パスなし） |
 | `PUBLIC_SUPPORT_EMAIL` | 問い合わせ用の公開メールアドレス |
@@ -32,10 +37,10 @@ node apps/legal-site/scripts/build.mjs --mode preview --out-dir apps/legal-site/
 
 - 16の法務文書（4言語×アプリ規約・アプリプライバシー・商取引表示・Webサイトプライバシー）が草案・未承認表示や未確定事項を含まないこと
 - サイトの承認版、モバイルの `currentLegalVersion` と `approvedLegalVersion` が一致すること
-- 問い合わせフォームの URL と公開受付 API の origin が設定されていること
+- フォーム使用時はフォーム URL と API origin の両方があり、メール専用時は両方が空であること
 - 公開メールアドレスと運営者氏名が設定されていること
 
-現在のアプリ文書 `development-7` とサイト専用文書 `development-5` は未承認のため、production build と公開は意図的にブロックされます。法務確認前に承認済みのように見えるページをストアへ提出しないでください。
+現在のアプリ文書は正式版候補 `1.0.0`、サイト専用文書は `development-8` の未承認草案です。版は揃っておらず、production build と公開はブロックされます。法務確認前に承認済みのように見えるページをストアへ提出しないでください。
 
 送信先 API、WAF/CAPTCHA、CORS、通知および管理画面の接続と運用受入は未完了です。公開メールアドレスと運営者氏名は公開ビルド時の設定値であり、リポジトリには保存しません。実際のメールボックスや Workspace は設定・有効化していません。内部通知先メールはサイトに設定しません。応答が不明な場合、同じページ上で入力を変えずに再送すると同じ冪等キーを使います。
 
@@ -43,7 +48,20 @@ node apps/legal-site/scripts/build.mjs --mode preview --out-dir apps/legal-site/
 
 日本語の利用規約は `https://tsuyoshi-shoji.github.io/HaloLang/ja/terms/` で公開する予定です。GitHub Pages の設定・公開とアクセス確認は未完了のため、完了するまでストアに登録しません。独自ドメインへ切り替える場合も、サイトの相対リンクはそのまま使えます。
 
-## 個人情報の請求
+## メール専用の事前確認
+
+新しい出力先でプレビューし、以前のフォームJSを混入させない。下記の合成メールは公開不可。フォームを案内する原本文言が残っている場合は、承認前に全言語で実際の窓口に合わせる。
+
+```powershell
+$env:CONTACT_MODE = 'email'
+$env:PUBLIC_SUPPORT_EMAIL = 'help@example.com'
+node apps/legal-site/scripts/build.mjs --mode preview --out-dir apps/legal-site/_site
+node --test apps/legal-site/test/build.node.mjs apps/legal-site/test/contact-form.node.mjs
+```
+
+プレビュー専用シェルで実行し、終了後に閉じる。メール専用では日本語の旧フォームURLにもメール案内を出し、4言語の問い合わせ・削除ページに送信フォームを出さない。承認後、実際に公開した全言語のリンク、実メール受信、返信、本人照合を伴う請求の別手順を確認する。
+
+## 個人情報の請求（フォーム運用時）
 
 利用者アカウントはありません。個人情報の請求は日本語の問い合わせフォームで受け付けます。コードなしでも請求できますが、匿名端末のサーバー記録の照合には発行元端末からの確認が必要です。受付と処理完了を区別し、定期購入は購入したストアで別途解約するよう案内します。実際の請求受付・確認・処理・完了案内の受入と法務確認は公開前に必要です。
 

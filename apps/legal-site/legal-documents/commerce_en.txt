@@ -1,11 +1,13 @@
-Specified Commercial Transactions Act disclosure (development-5 / unapproved draft)
+Specified Commercial Transactions Act disclosure (development-8 / unapproved draft)
 Planned version: 1.0. Effective date: HaloLang's first public release.
 Japanese is the controlling text; translations into other languages are for reference. If translations differ, the Japanese text controls.
 
 Seller: The legally approved public name is pending review.
 Person responsible for operations: The legally approved public name is pending review.
-Address and telephone: The legally reviewed disclosure method and details must be added before publication. They are not finalized.
-Contact: A monitored Google Workspace business mailbox must be configured. The address is not configured.
+Address and telephone: Public display is planned before commercial sales begin. The details are not finalized.
+Contact: halolang.help@gmail.com (Japanese; a personal Gmail account is planned).
+
+No sales, plan changes or new free trials will be offered during the closed test. The following describes commercial plans, not charges to test participants.
 
 Planned prices (tax included, monthly; final sale prices are not confirmed)
 - Standard: JPY 1,480

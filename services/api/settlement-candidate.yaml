@@ -1,0 +1,207 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: HaloLang Android validation settlement candidate
+Parameters:
+  Table:
+    Type: String
+    AllowedPattern: 'halolang-validation-api-[A-Za-z0-9_.-]+'
+  AlertTopicArn:
+    Type: String
+    AllowedPattern: 'arn:aws:sns:ap-northeast-1:[0-9]{12}:halolang-validation-[A-Za-z0-9_-]+'
+  Enabled:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  UsageUrl: {Type: String, AllowedPattern: 'https://[^?# ]+'}
+  NotifyUrl: {Type: String, AllowedPattern: 'https://[^?# ]+'}
+  PermitKeyId: {Type: String, AllowedPattern: '[A-Za-z0-9_-]{1,64}'}
+  PermitPublicKey: {Type: String}
+  LeaseMs: {Type: Number, MinValue: 1, MaxValue: 30000}
+  StopMarginMs: {Type: Number, MinValue: 1}
+  GraceMs: {Type: Number, MinValue: 1}
+  QueueRetentionSeconds: {Type: Number, MinValue: 3600, MaxValue: 604800}
+  DeadRetentionSeconds: {Type: Number, MinValue: 604800, MaxValue: 1209600}
+Rules:
+  ValidationOnly:
+    Assertions:
+      - Assert: !And
+          - !Equals [!Ref 'AWS::Region', ap-northeast-1]
+          - !Equals [!Ref 'AWS::StackName', halolang-validation-settlement]
+          - !Not [!Equals [!Ref UsageUrl, !Ref NotifyUrl]]
+        AssertDescription: Tokyo validation stack and separate endpoints required
+Conditions:
+  IsEnabled: !Equals [!Ref Enabled, 'true']
+Globals:
+  Function:
+    CodeUri: build/settlement-candidate/
+    Runtime: nodejs24.x
+    Timeout: 60
+    MemorySize: 256
+    Environment:
+      Variables:
+        COST_GUARD_TABLE: !Ref Table
+Resources:
+  DeadQueue:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: !Ref DeadRetentionSeconds
+  Queue:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      SqsManagedSseEnabled: true
+      VisibilityTimeout: 360
+      MessageRetentionPeriod: !Ref QueueRetentionSeconds
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadQueue.Arn
+        maxReceiveCount: 5
+  Producer:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: qwen-settlement-scheduler.handler
+      Environment:
+        Variables:
+          QWEN_SETTLEMENT_QUEUE_URL: !Ref Queue
+      Events:
+        EveryMinute:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+            Enabled: !If [IsEnabled, true, false]
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:Query, dynamodb:DeleteItem]
+              Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}'
+              Condition:
+                ForAllValues:StringEquals:
+                  dynamodb:LeadingKeys: ['COST_GUARD#QWEN_SETTLEMENT_OUTBOX']
+            - Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt Queue.Arn
+  Consumer:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: qwen-settlement-consumer.handler
+      Environment:
+        Variables:
+          USAGE_URL: !Ref UsageUrl
+          NOTIFY_URL: !Ref NotifyUrl
+          USAGE_TOKEN: '{{resolve:secretsmanager:halolang/validation/usage-token:SecretString}}'
+          NOTIFY_TOKEN: '{{resolve:secretsmanager:halolang/validation/notify-token:SecretString}}'
+          PERMIT_KEY_ID: !Ref PermitKeyId
+          PERMIT_PUBLIC_KEY: !Ref PermitPublicKey
+          LEASE_MS: !Ref LeaseMs
+          STOP_MARGIN_MS: !Ref StopMarginMs
+          GRACE_MS: !Ref GraceMs
+      Events:
+        Pending:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt Queue.Arn
+            BatchSize: 1
+            Enabled: !If [IsEnabled, true, false]
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            MaximumRetryAttempts: 20
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:ConditionCheckItem]
+              Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}'
+              Condition:
+                ForAllValues:StringLike:
+                  dynamodb:LeadingKeys: ['COST_GUARD#*']
+  ProducerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Producer}'
+      RetentionInDays: 14
+  ConsumerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Consumer}'
+      RetentionInDays: 14
+  DeadQueueApproximateNumberOfMessagesVisibleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: IsEnabled
+    Properties:
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt DeadQueue.QueueName
+      Period: 60
+      EvaluationPeriods: 1
+      Statistic: Maximum
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 1
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopicArn]
+  QueueApproximateAgeOfOldestMessageAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: IsEnabled
+    Properties:
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt Queue.QueueName
+      Period: 60
+      EvaluationPeriods: 1
+      Statistic: Maximum
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 300
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopicArn]
+  ProducerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: IsEnabled
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Producer
+      Period: 60
+      EvaluationPeriods: 1
+      Statistic: Sum
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 1
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopicArn]
+  ConsumerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: IsEnabled
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Consumer
+      Period: 60
+      EvaluationPeriods: 1
+      Statistic: Sum
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 1
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopicArn]
+  ProducerInvocationsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: IsEnabled
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Producer
+      Period: 60
+      EvaluationPeriods: 5
+      Statistic: Sum
+      ComparisonOperator: LessThanThreshold
+      Threshold: 1
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlertTopicArn]

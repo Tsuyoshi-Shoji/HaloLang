@@ -14,6 +14,7 @@ import type { GuardCallPermitVerifier } from './cost-guard-call-permit.js';
 import { CostGuardSwitches } from './cost-guard-switches.js';
 import { callRetentionGateKey } from './cost-guard-call-retention.js';
 import { enqueueGuardNotice } from './cost-guard-notifications.js';
+import { recordSettlement } from './qwen-settlement-outbox.js';
 
 export interface GuardCallPricing {
   readonly revision: string;
@@ -38,7 +39,16 @@ type Capacity = { count: number };
 type Usage = GuardCounter & { lastUsedAtMs: number; ttlAt?: number };
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const callKey = (id: string) => costGuardKey(`CALL#${id}`);
+export const pendingSettlementNoticeId = (id: string) => `settlement:${id}:pending-cost`;
+export const monthBoundaryNoticeId = (id: string) => `settlement:${id}:month-boundary`;
 const startPermitKey = (id: string) => costGuardKey(`START_PERMIT#${digest(id)}`);
+const startKey = (device: GuardDevice, callId: string) => costGuardKey(`START#${digest(`${device.deviceId}:${callId}`)}`);
+type StartMarker = {
+  reservationId: string | null; platform: GuardDevice['platform']; stopRequested: boolean;
+  expiresAtMs?: number; ttlAt?: number;
+};
+export type CallRecoveryStatus = 'inProgress' | 'neverStarted' | 'stoppedSettlementPending' |
+  'stoppedAndSettled' | 'unknown';
 const deviceKey = (device: GuardDevice) => costGuardKey(`DEVICE#${digest(device.deviceId)}`);
 const usageKey = (device: GuardDevice, month: string) =>
   costGuardKey(`TIME#${digest(device.deviceId)}#${month}`);
@@ -79,6 +89,62 @@ export class CostGuardCalls implements GuardCallApi {
 
   get switches(): CostGuardSwitches { return this.options.switches; }
 
+  // 表示用の事前照会。開始許可や予約は作らず、開始時にも再検証する。
+  async checkAccess(device: GuardDevice): Promise<void> {
+    validateDevice(device);
+    await this.authorize(device, false);
+  }
+
+  // 許可の発行と予約は別操作。発行後に端末が落ちても、開始前の取消と予約を同じキーで直列化する。
+  async registerPermit(device: GuardDevice, callId: string, permit: string): Promise<void> {
+    const expiresAtMs = this.options.permitVerifier.verify({ device, callId, permit });
+    const key = startKey(device, callId);
+    await this.store.transact(async (tx) => {
+      await this.assertRetentionGateOpen(tx);
+      await this.authorize(device, false);
+      if (await tx.get(key) || this.now() >= expiresAtMs) throw guardConflict();
+      tx.put(key, {
+        reservationId: null, platform: device.platform, stopRequested: false, expiresAtMs,
+        ttlAt: Math.floor((expiresAtMs + GUARD_RETENTION_MS) / 1000),
+      });
+    });
+  }
+
+  async relayAllowed(device: GuardDevice, callId: string, requireUnused = false): Promise<boolean> {
+    const marker = await this.store.read<StartMarker>(startKey(device, callId));
+    return marker?.platform === device.platform && marker.stopRequested === false &&
+      (marker.reservationId === null ? (marker.expiresAtMs ?? 0) > this.now() :
+        !requireUnused && typeof marker.reservationId === 'string' && marker.reservationId.length > 0);
+  }
+
+  async recoveryStatus(device: GuardDevice, callId: string, stop = false): Promise<CallRecoveryStatus> {
+    validateDevice(device);
+    validateText(callId);
+    const key = startKey(device, callId);
+    return this.store.transact(async (tx) => {
+      const marker = await tx.get<StartMarker>(key);
+      tx.validateReadSet();
+      if (!marker || marker.platform !== device.platform ||
+          (marker.ttlAt !== undefined && marker.ttlAt * 1000 <= this.now())) return 'unknown';
+      if (marker.reservationId === null) {
+        if (marker.stopRequested) return 'neverStarted';
+        if (!stop && this.now() < guardInteger(marker.expiresAtMs!, 1)) return 'inProgress';
+        tx.put(key, { ...marker, stopRequested: true });
+        return 'neverStarted';
+      }
+      const current = await this.load(await tx.get<GuardCallReservation>(callKey(marker.reservationId)), device);
+      if (current.callId !== callId) throw guardConflict();
+      if (current.closedAtMs !== null) {
+        if (current.phase === 'settled' && current.slotsReleased && current.actualMicroyen !== null) {
+          return 'stoppedAndSettled';
+        }
+        return 'stoppedSettlementPending';
+      }
+      if (stop && !marker.stopRequested) tx.put(key, { ...marker, stopRequested: true });
+      return 'inProgress';
+    });
+  }
+
   async reserve(input: GuardCallReserve): Promise<GuardCallReservation> {
     return (await this.acquire(input)).reservation;
   }
@@ -103,8 +169,12 @@ export class CostGuardCalls implements GuardCallApi {
       if (now >= permitExpiresAtMs) throw guardUnavailable();
       this.checkFresh(authority.verifiedAtMs, now);
       const period = jstPeriod(now);
-      const markerKey = costGuardKey(`START#${digest(`${input.device.deviceId}:${input.callId}`)}`);
-      if (await tx.get(markerKey)) throw new CostGuardError('IDEMPOTENCY_CONFLICT', 409);
+      const markerKey = startKey(input.device, input.callId);
+      const marker = await tx.get<StartMarker>(markerKey);
+      if (marker && (marker.reservationId !== null || marker.stopRequested !== false ||
+          marker.platform !== input.device.platform || marker.expiresAtMs !== permitExpiresAtMs)) {
+        throw new CostGuardError('IDEMPOTENCY_CONFLICT', 409);
+      }
       const slot = await tx.get<DeviceSlot>(deviceKey(input.device));
       if (slot && slot.reservationId !== null) throw new CostGuardError('CALL_IN_PROGRESS', 409);
       const capacity = await tx.get<Capacity>(capacityKey);
@@ -146,7 +216,7 @@ export class CostGuardCalls implements GuardCallApi {
         expiresAtMs: permitExpiresAtMs,
         ttlAt: Math.floor((now + GUARD_RETENTION_MS) / 1000),
       });
-      tx.put(markerKey, { reservationId });
+      tx.put(markerKey, { reservationId, platform: input.device.platform, stopRequested: false });
       tx.put(deviceKey(input.device), { reservationId });
       tx.put(capacityKey, { count: count + 1 });
       tx.put(monthlyKey, { ...changeCounter(usage, 0, reservedMs), lastUsedAtMs: now });
@@ -224,6 +294,8 @@ export class CostGuardCalls implements GuardCallApi {
         if (current.revision !== input.expectedRevision || current.fence !== input.fence) throw guardConflict();
         this.requireLive(current, this.now());
         if (current.phase !== 'connecting') throw guardConflict();
+        const marker = await tx.get<StartMarker>(startKey(current.device, current.callId));
+        if (marker?.reservationId !== current.reservationId || marker.stopRequested) throw guardConflict();
         permitExpiresAtMs = await this.startPermitExpiry(tx, input.reservationId);
         if (this.now() >= permitExpiresAtMs) throw guardUnavailable();
         tx.validateReadSet();
@@ -301,6 +373,7 @@ export class CostGuardCalls implements GuardCallApi {
   }
 
   async settle(input: GuardCallMutation & {
+    monitorQwen?: boolean;
     proof: GuardClosureProof; actualMicroyen?: number; actualCostByDay?: Readonly<Record<string, number>>;
   }): Promise<GuardCallReservation> {
     return this.mutate('settle', input, async (tx, current, now) => {
@@ -332,7 +405,8 @@ export class CostGuardCalls implements GuardCallApi {
             ...(actualCostByDay === undefined ? {} : { actualCostByDay }),
           },
         });
-        await enqueueGuardNotice(tx, `settlement:${current.reservationId}:month-boundary`, {
+        if (input.monitorQwen) await recordSettlement(tx, result);
+        await enqueueGuardNotice(tx, monthBoundaryNoticeId(current.reservationId), {
           code: 'callSettlementPending', severity: 'critical', feature: 'call', occurredAtMs: now,
           values: {
             callMs: billedMs,
@@ -381,14 +455,55 @@ export class CostGuardCalls implements GuardCallApi {
         leaseUntilMs: now, authorizedUntilMs: Math.min(current.authorizedUntilMs, closedAtMs),
         ...(actualMicroyen === null ? {} : { ttlAt: Math.floor((now + GUARD_RETENTION_MS) / 1000) }),
       });
+      if (input.monitorQwen) await recordSettlement(tx, result);
       if (actualMicroyen !== null) {
-        const markerKey = costGuardKey(`START#${digest(`${current.device.deviceId}:${current.callId}`)}`);
+        const markerKey = startKey(current.device, current.callId);
         const marker = await tx.get<{ reservationId: string }>(markerKey);
         if (marker?.reservationId !== current.reservationId) throw guardUnavailable();
-        tx.put(markerKey, { reservationId: current.reservationId, ttlAt: Math.floor((now + GUARD_RETENTION_MS) / 1000) });
+        tx.put(markerKey, { reservationId: current.reservationId, platform: current.device.platform,
+          stopRequested: true, ttlAt: Math.floor((now + GUARD_RETENTION_MS) / 1000) });
       }
       return result;
     });
+  }
+
+  // 監視側の承認済み猶予を過ぎた未精算だけを通知する。精算との競合は同じ取引で検知する。
+  async notifyPendingSettlement(device: GuardDevice, reservationId: string, graceMs: number): Promise<string | null> {
+    validateDevice(device);
+    validateText(reservationId);
+    guardInteger(graceMs, 1);
+    return this.store.transact(async (tx) => {
+      const current = await this.load(await tx.get<GuardCallReservation>(callKey(reservationId)), device);
+      const now = this.now();
+      if (current.phase !== 'pendingSettlement' || current.settlementHold || current.slotsReleased ||
+          current.closedAtMs === null || current.billedMs === null ||
+          now - guardInteger(current.closedAtMs) < graceMs) return null;
+      const id = pendingSettlementNoticeId(reservationId);
+      await enqueueGuardNotice(tx, id, {
+        code: 'callSettlementPending', severity: 'critical', feature: 'call', occurredAtMs: now,
+        values: { callMs: current.billedMs },
+      });
+      return id;
+    });
+  }
+
+  // 中継の精算ワーカー専用。端末申告の金額や時刻は受け付けず、切断証跡は保存済みの値だけを使う。
+  async reconcilePending(input: GuardCallMutation & {
+    callId: string; actualMicroyen: number; actualCostByDay?: Readonly<Record<string, number>>;
+  }): Promise<GuardCallReservation> {
+    validateText(input.callId);
+    guardInteger(input.actualMicroyen);
+    const current = await this.getReservation(input.device, input.reservationId);
+    if (current.callId !== input.callId || current.fence !== input.fence || current.settlementHold ||
+        current.closedAtMs === null || current.billedMs === null ||
+        (current.phase !== 'pendingSettlement' && current.phase !== 'settled')) throw guardConflict();
+    const proof: GuardClosureProof = current.startedAtMs === null
+      ? { kind: 'neverConnected', checkedAtMs: current.closedAtMs }
+      : { kind: 'disconnected', connectedAtMs: current.startedAtMs, disconnectedAtMs: current.closedAtMs,
+        measuredElapsedMs: current.billedMs };
+    // 確定後は同一操作の再読込だけを許可し、別操作で実績を上書きしない。
+    if (current.phase === 'settled' && input.expectedRevision === current.revision) throw guardConflict();
+    return this.settle({ ...input, proof });
   }
 
   async getReservation(device: GuardDevice, reservationId: string): Promise<GuardCallReservation> {

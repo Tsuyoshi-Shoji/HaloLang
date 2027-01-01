@@ -1,17 +1,52 @@
-Draft terms of use (development-7) — unapproved, for development testing only
+HaloLang Terms of Use (Version 1.0.0 candidate — not approved)
 
-HaloLang is a language-learning service through conversations with AI. AI responses and learning feedback may be incorrect. Do not enter passwords, verification codes, payment details, or other secrets in a conversation.
+This is an unapproved draft. The operator reports that email receipt and replies have been checked, but deletion and related operations have not yet been accepted.
 
-The initial release is intended for all ages in Japan. No user account or sign-in is planned. Review the data and recipients and consent before using AI features. Do not enter business secrets or customers' personal information.
+Closed test terms (draft)
+This test is for invited participants residing in Japan who declare that they are adults. Purchases, plan changes and new free trials are unavailable during the test. Participants will receive test access without a purchase. Usage limits will be provided separately. During the test, these terms take precedence over the ordinary provisions on eligibility, purchase screens, sales and free trials.
 
-The planned tax-inclusive monthly prices are JPY 1,480 for Standard and JPY 2,680 for Premium. Standard is planned for chat; Premium is planned for chat and voice calls, up to 900 minutes per month and 30 minutes per call, without rollover. The monthly allowance resets on the first day of each month at midnight Japan time; calls end at the month boundary. A three-day Premium trial is planned, subject to store eligibility. Unless canceled before the trial ends under the store's terms, it is planned to renew automatically as a paid subscription. Check the store screen for actual charges and renewal terms.
+Planned features include AI chat, feedback and voice calls. The features actually available will be announced after safety and external provider settings have been verified. Please use fictional content and do not enter personal or confidential information. The test is planned to last at least 14 days. It may be extended, or features may be suspended, depending on quality and safety checks. The privacy policy and separate deletion instructions will explain how data is handled after the test.
 
-Purchases and restorations are planned through the App Store or Google Play, with store records verified by the server. Cancel and request refunds through the store where you purchased. Access continues until the expiration date shown by the store. Deleting data or uninstalling the app does not cancel a subscription.
+Operator: Tsuyoshi Shoji (no trade name)
+Official website: https://tsuyoshi-shoji.github.io/HaloLang/
+Contact: https://tsuyoshi-shoji.github.io/HaloLang/ja/contact/ (Japanese) / halolang.help@gmail.com
+Effective date: February 1, 2027 (effective only after the operator approves publication)
 
-Conversation and call transcripts are planned to be stored on the device and deleted 90 days after each conversation's last update, with individual and bulk deletion available earlier. Privacy requests are planned through a Japanese-language contact form. Requests are accepted without a code, but identifying anonymous server records requires an in-app request code and confirmation from the device that issued it. Acceptance does not mean completion.
+1. Scope
+These Terms govern the HaloLang mobile app and related services (the “Service”) provided by the operator. Review these Terms and the Privacy Policy and agree to them before using the Service.
 
-Voice calls are not currently available. Calls are planned through an AWS relay to Qwen Realtime, with input transcripts checked before generation and AI responses checked before playback. The design stops calls if checks cannot be completed; it does not guarantee safety. Sales and release remain closed until implementation, safety and cost validation, provider conditions, necessary disclosures and consent, and legal and store review are complete.
+2. Eligibility
+The Service is intended for all ages in Japan. The app does not verify age. Minors must obtain consent from a parent or legal guardian before using the Service. App Store and Google Play age and purchase requirements also apply.
 
-The operator's formal public name, support contact, public URLs, governing law, and dispute terms are under legal review. Version 1.0 is planned to take effect on the first public release. Japanese is the controlling text; translations into other languages are for reference. If translations differ, the Japanese text controls.
+3. The Service and AI
+The Service provides AI conversations and learning feedback. Voice calls are available only when shown as offered on the purchase screen. AI responses, translations, pronunciation and learning feedback may be inaccurate, inappropriate or out of date. Use them for learning, not as professional advice or for emergencies. Do not enter secrets, payment information, business confidential information or another person’s personal information.
 
-Choosing “Agree and continue” records agreement to this development draft on the device. If you do not agree, do not start using the service. This draft must not be used for public release, store submission, or sales. Approved terms will be presented and consent obtained again before public release.
+4. Consent to external AI processing
+Features using external AI send conversation text and context, selected speech for feedback, and, when voice calls are offered, audio and transcripts to external providers for response generation and safety checks. Destinations and processing are described in the Privacy Policy and consent screen. We do not make new external AI transmissions unless consent is confirmed. You can withdraw consent in Settings; after withdrawal, new transmissions stop. Withdrawal does not automatically delete conversation history or feedback already stored on your device. You can delete them individually or in bulk; conversation and call history is deleted 90 days after its last update.
+Voice-call audio is planned to be sent to Qwen Realtime through an AWS relay.
+
+5. Prohibited conduct
+You must not violate laws or the rights of others, interfere with or overload the Service or its networks, bypass AI safety measures, harm or harass others, or misuse the Service. We may restrict use when necessary and take action required by law.
+
+6. Plans and fees
+Free includes daily chat in Japanese and English. Standard costs JPY 1,480 per month, including tax, and includes daily and business chat in Japanese, English, Simplified Chinese and Korean, including occupation-specific business scenarios. Premium costs JPY 2,680 per month, including tax, and adds daily, business and occupation-scenario voice calls to Standard features. Voice calls are available only when shown as offered on the purchase screen. Premium calls are limited to 900 minutes per month and 30 minutes per call; unused minutes do not roll over. The allowance resets at midnight Japan time on the first day of each month, and a call ends at the month boundary. Available features and sales status are shown at purchase.
+
+7. Purchases, trial and cancellation
+Purchases and restorations are through the App Store or Google Play. The store’s purchase screen controls the actual price, billing date, trial eligibility and renewal terms. Eligible users receive a three-day Premium free trial, subject to the store’s determination. The regular Premium allowance of 900 minutes per month applies during the trial; no extra trial allowance is provided. Unless canceled through the store before the trial ends, it automatically renews as a paid plan at JPY 2,680 per month under the terms shown by the store. Cancel or request a refund through the store where you purchased. Access may continue until the date shown by the store. Deleting the app or device data does not cancel a subscription.
+
+8. Intellectual property and user information
+Rights to the Service, software, screens and marks belong to the operator or their respective owners. Submit only information you are entitled to provide, and allow its processing as necessary to operate and protect the Service. Our policy prohibits external AI providers from using submitted data for model training or their own product improvement; production settings and contracts must be verified before release.
+
+9. Changes and suspension
+We may change or suspend all or part of the Service for maintenance, incidents, safety, legal or business reasons. Material changes will be announced in the app or on the official website. Purchased services are handled under applicable law and store terms.
+
+10. Disclaimers
+To the extent permitted by law, the operator is not liable for interruption, data loss or harm arising from AI output. This does not exclude liability for intentional misconduct, gross negligence or any liability that cannot legally be excluded, or limit rights that consumers have under mandatory law.
+
+11. Personal information
+The Privacy Policy explains information handling, purposes, external providers, retention and how to request access or deletion.
+
+12. Operator, governing law and contact
+The operator is Tsuyoshi Shoji (no trade name). Contact us using the email above. Support is provided in Japanese. These Terms are governed by Japanese law. No exclusive agreed jurisdiction is established; disputes are subject to the courts with jurisdiction under applicable law.
+
+This is an unapproved Version 1.0.0 candidate and has no effect until the operator completes legal review and approves publication. Before release, the approved text must be checked against the actual Service and store terms.

@@ -1,4 +1,4 @@
-Website visitor privacy notice (development-5 / unapproved draft)
+Website visitor privacy notice (development-8 / unapproved draft)
 Planned version: 1.0. Effective date: HaloLang's first public release.
 Japanese is the controlling text; translations into other languages are for reference. If translations differ, the Japanese text controls.
 
@@ -8,10 +8,10 @@ Analytics and tracking: We do not add our own analytics, advertising cookies, or
 
 Hosting: This website uses GitHub Pages. To deliver pages, GitHub may process technical access information such as request time, IP address, browser, and device details. The exact data, retention, and processing locations are governed by GitHub's privacy terms. HaloLang does not guarantee that this processing occurs only in Japan or for a specific period. Review GitHub's privacy information.
 
-Contact and privacy requests: The public form is designed to send the message, optional reply address, category, and optional privacy-request code to the reception API in AWS Tokyo. WAF processes IP addresses for abuse prevention. Requests are designed to be encrypted and retained for 30 days; physical TTL deletion may be delayed. Requests can be submitted without a code, but identifying anonymous server records also requires confirmation from the issuing device. Acceptance does not mean processing is complete. The form, guidance, and replies are Japanese only. Conversation history, audio, purchase evidence, and device information are not automatically attached. Codes are not designed to appear in URLs, notifications, or logs.
+Contact and privacy requests: Inquiries are planned to be accepted in Japanese at the public email address halolang.help@gmail.com. The form and request codes are not operational. A method for verifying identity and matching anonymous server records has not yet been established; receiving an email does not mean identity has been verified or processing completed. If verification is not possible, we will explain why and how to contact us again.
 
-Notifications and replies: Operator notifications contain only the case number and category. Replies, when requested, are sent using Google Workspace. We do not claim that Google's processing is limited to Japan. Workspace retention and the complete request, verification, processing, and completion-notice workflow are not yet verified. Do not put passwords, authentication tokens, conversation text, or purchase evidence in forms or emails.
+Email handling: A personal Gmail account dedicated to HaloLang will be used; the operator reports having checked receipt and replies. Emails will be reviewed weekly and deleted with a target of 30 days after receipt, which may be exceeded. They may be retained after assessing the need, including for ongoing cases or legal reasons. Deletion from Google's systems and backups may take additional time. Google's processing locations and retention conditions and actual deletion operations are unverified. Do not send passwords, credentials, conversation text, audio, purchase evidence, request codes or device IDs.
 
 External links: Destinations such as the App Store, Google Play, and GitHub are subject to their own privacy terms.
 
-The operator's final public name and contact details are under legal review. Do not publish until the GitHub Pages URL, actual access-log settings, Workspace retention rule, and legal approval are confirmed.
+The operator's final public name is under legal review. Do not publish until the GitHub Pages URL, actual access-log settings, Google's processing and retention conditions, deletion operations, and legal approval are confirmed.

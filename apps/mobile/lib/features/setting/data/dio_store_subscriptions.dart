@@ -157,6 +157,31 @@ String? _subscriptionGroup(ProductDetails product) => switch (product) {
   _ => null,
 };
 
+/// 販売停止中でも端末認証付きAPIで利用権だけを照会する。
+class DioEntitlementRepository implements EntitlementRepository {
+  const DioEntitlementRepository(this._api);
+
+  final ApiClient _api;
+
+  @override
+  Future<Result<Plan>> fetchPlan() async {
+    try {
+      final result = await _api.request('GET', '/v1/billing/entitlement');
+      if (result.data case {
+        'plan': final String code,
+      } when result.statusCode == 200) {
+        final plan = Plan.values.where((item) => item.name == code).firstOrNull;
+        if (plan != null) return Success(plan);
+      }
+    } on DioException {
+      return const Failure(FailureKind.unavailable);
+    } on ApiAuthFailure {
+      return const Failure(FailureKind.unavailable);
+    }
+    return const Failure(FailureKind.unavailable);
+  }
+}
+
 class DioStoreSubscriptions
     implements StoreSubscriptions, EntitlementRepository {
   DioStoreSubscriptions(
@@ -207,22 +232,8 @@ class DioStoreSubscriptions
   Stream<SubscriptionUpdate> get updates => _updates.stream;
 
   @override
-  Future<Result<Plan>> fetchPlan() async {
-    try {
-      final result = await _api.request('GET', '/v1/billing/entitlement');
-      if (result.data case {
-        'plan': final String code,
-      } when result.statusCode == 200) {
-        final plan = Plan.values.where((item) => item.name == code).firstOrNull;
-        if (plan != null) return Success(plan);
-      }
-    } on DioException {
-      return const Failure(FailureKind.unavailable);
-    } on ApiAuthFailure {
-      return const Failure(FailureKind.unavailable);
-    }
-    return const Failure(FailureKind.unavailable);
-  }
+  Future<Result<Plan>> fetchPlan() =>
+      DioEntitlementRepository(_api).fetchPlan();
 
   Future<({String binding, Map<Plan, String>? products})> _catalog() async {
     final response = await _api.request(

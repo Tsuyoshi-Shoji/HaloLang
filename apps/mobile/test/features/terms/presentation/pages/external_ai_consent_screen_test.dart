@@ -48,12 +48,15 @@ void main() {
     when(() => startup.state).thenReturn(const StartupState.initializing());
   });
 
-  Future<void> pumpStartup(WidgetTester tester) async {
+  Future<void> pumpStartup(
+    WidgetTester tester, {
+    Locale locale = const Locale('en'),
+  }) async {
     final cubit = ExternalAiConsentCubit(ExternalAiConsent(store));
     addTearDown(cubit.close);
     await tester.pumpWidget(
       MaterialApp(
-        locale: const Locale('en'),
+        locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: MultiBlocProvider(
@@ -69,9 +72,25 @@ void main() {
   }
 
   group('起動時の一括同意', () {
+    for (final language in ['ja', 'en', 'ko', 'zh']) {
+      testWidgets('再起動後の再確認を案内する（$language）', (tester) async {
+        await pumpStartup(tester, locale: Locale(language));
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(ExternalAiConsentScreen)),
+        );
+        expect(find.text(l10n.externalAiConsentSessionNotice), findsOneWidget);
+      });
+    }
+
     testWidgets('同意すると現行版の同意を保存して次の起動ステップへ進む', (tester) async {
       await pumpStartup(tester);
       expect(find.text('About processing by external AI'), findsOneWidget);
+      expect(
+        find.text(
+          'After you agree, we will ask for your consent again when the app restarts.',
+        ),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('Agree'));
       await tester.pumpAndSettle();

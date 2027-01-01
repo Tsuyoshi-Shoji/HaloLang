@@ -217,14 +217,25 @@ export interface PlayIntegrityOptions {
   readonly packageName: string;
   /** Google Cloud サービスアカウント JSON（Secrets Manager から実行時に渡す）。 */
   readonly serviceAccountJson: string;
-  /** 署名証明書 SHA-256（base64url）。指定時は一致を必須にする。 */
+  /** 署名証明書 SHA-256（base64url、base64、16進数）。指定時は一致を必須にする。 */
   readonly certificateDigests?: readonly string[];
   readonly fetch?: typeof fetch;
   readonly now?: () => number;
 }
 
+function certificateDigest(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  if (/^(?:[\da-f]{64}|(?:[\da-f]{2}:){31}[\da-f]{2})$/i.test(value)) {
+    return Buffer.from(value.replaceAll(':', ''), 'hex').toString('base64url');
+  }
+  if (!/^(?:[\w-]{43}|[a-zA-Z0-9+/]{43})=?$/.test(value)) return undefined;
+  const digest = value.replace(/=$/, '').replaceAll('+', '-').replaceAll('/', '_');
+  return Buffer.from(digest, 'base64url').toString('base64url') === digest ? digest : undefined;
+}
+
 export class PlayIntegrityVerifier implements DeviceAttestationVerifier {
   readonly platform = 'android' as const;
+  private readonly certificates = new Set<string>();
   private readonly clientEmail: string;
   private readonly privateKey: string;
   private accessToken?: { readonly value: string; readonly expiresAt: number };
@@ -236,6 +247,11 @@ export class PlayIntegrityVerifier implements DeviceAttestationVerifier {
         !('private_key' in account) || typeof account.private_key !== 'string' ||
         !/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(options.packageName)) {
       throw new Error('Play Integrity の設定が不正です。');
+    }
+    for (const value of options.certificateDigests ?? []) {
+      const digest = certificateDigest(value);
+      if (!digest) throw new Error('Play Integrity の署名証明書 SHA-256 が不正です。');
+      this.certificates.add(digest);
     }
     this.clientEmail = account.client_email;
     this.privateKey = account.private_key;
@@ -311,8 +327,8 @@ export class PlayIntegrityVerifier implements DeviceAttestationVerifier {
       !Number.isFinite(timestamp) || Math.abs(this.now() - timestamp) > 5 * 60_000 ||
       app?.appRecognitionVerdict !== 'PLAY_RECOGNIZED' ||
       app?.packageName !== this.options.packageName ||
-      (this.options.certificateDigests?.length &&
-        !digests.some((digest) => this.options.certificateDigests?.includes(String(digest)))) ||
+      (this.certificates.size > 0 &&
+        !digests.some((digest) => this.certificates.has(certificateDigest(digest) ?? ''))) ||
       !verdicts.includes('MEETS_DEVICE_INTEGRITY')
     ) invalid();
   }

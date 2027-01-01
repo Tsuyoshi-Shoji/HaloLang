@@ -1,5 +1,8 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { ApiError, errors } from '../domain/api-error.js';
+import { CostGuardError } from '../domain/cost-guard.js';
+import type { GuardCallPermitIssuer } from '../integrations/cost-guard-call-permit.js';
+import type { CostGuardCalls } from '../integrations/cost-guard-calls.js';
 import { estimateChatMicroyen, type ChatCostCalibration } from '../domain/chat-cost.js';
 import {
   dailyFeedbackInstructions,
@@ -114,10 +117,15 @@ export interface ChatApiDependencies {
     readonly afterModerationMs: number;
   }) => void;
   readonly commercial?: {
+    readonly closedTestFreePlan?: boolean;
     readonly freeChatCost?: ChatCostCalibration;
     readonly validationUnlimitedChatSubject?: string;
     readonly callCost?: ChatCostCalibration;
     readonly calls?: CallRepository;
+    readonly qwenCalls?: {
+      readonly calls: CostGuardCalls;
+      readonly issuer: GuardCallPermitIssuer;
+    };
     readonly userOperations?: UserOperationsRepository;
     readonly subscriptions?: Pick<SubscriptionRepository, 'plan' | 'register' | 'billing'> &
       Partial<Pick<SubscriptionRepository, 'salesOpen' | 'entitlementForPlatform' |
@@ -579,9 +587,10 @@ export function createChatApi(dependencies: ChatApiDependencies) {
 
     async function handleBilling(request: ApiRequest): Promise<ApiResponse | undefined> {
       const subscriptions = commercial?.subscriptions;
-      if (!subscriptions) return undefined;
       const catalog = request.method === 'GET' && request.path === '/v1/billing/catalog';
       const entitlement = request.method === 'GET' && request.path === '/v1/billing/entitlement';
+      if (!subscriptions && !(entitlement && commercial?.closedTestFreePlan &&
+          commercial.freeChatCost && !commercial.validationUnlimitedChatSubject)) return undefined;
       const purchase = request.method === 'POST' && request.path === '/v1/billing/purchases';
       const intent = request.method === 'POST' && request.path === '/v1/billing/plan-change-intents';
       const awaiting = request.method === 'POST' && request.path === '/v1/billing/plan-change-intents/awaiting-store';
@@ -591,6 +600,11 @@ export function createChatApi(dependencies: ChatApiDependencies) {
       const device = commercialDevice(request);
       if (await operations?.isBlocked(subject)) throw errors.notAvailable();
       await consumeLimit(`billing:device:${subject}`, 20, 60);
+      if (!subscriptions) {
+        // 課金未導入の検証スタック限定。購入や通話の権限は付与しない。
+        if (device.platform !== 'android') throw errors.notAvailable();
+        return jsonResponse(200, { plan: 'free' });
+      }
       if (catalog) {
         const store = stores.find((item) => item === request.query?.store);
         if (!store) throw errors.validation();
@@ -1043,6 +1057,44 @@ export function createChatApi(dependencies: ChatApiDependencies) {
         });
         if (contact) return contact;
         throw errors.unavailable();
+      }
+      const issuePermit = request.method === 'POST' && request.path === '/v1/calls/start-permits';
+      const checkAccess = request.method === 'GET' && request.path === '/v1/calls/access';
+      const recovery = /^\/v1\/calls\/([^/]+)\/(status|stop)$/.exec(request.path);
+      if (checkAccess || issuePermit || (recovery && request.method === (recovery[2] === 'status' ? 'GET' : 'POST'))) {
+        if (!device) throw errors.unauthenticated();
+        if (!commercial?.qwenCalls || device.platform === 'local') throw errors.notAvailable();
+        if (request.method === 'POST' && Object.keys(operationPayload(request)).length) throw errors.validation();
+        const subject = { deviceId: device.deviceId, platform: device.platform } as const;
+        const { issuer, calls } = commercial.qwenCalls;
+        // 停止中・権限喪失後も、自端末の状態照会と停止は受け付ける。
+        if (recovery) {
+          if (!isUuid(recovery[1])) throw errors.validation();
+          await consumeLimit(`call-recovery:${device.deviceId}`, 60, 60);
+          return jsonResponse(200, {
+            status: await calls.recoveryStatus(subject, recovery[1]!, recovery[2] === 'stop'),
+          });
+        }
+        if (device.platform !== 'android') throw errors.notAvailable();
+        await consumeLimit(`${checkAccess ? 'call-access' : 'call-permit'}:${device.deviceId}`, 10, 60);
+        if (!operations || await operations.isBlocked(device.deviceId)) throw errors.notAvailable();
+        try {
+          if (checkAccess) {
+            await calls.checkAccess(subject);
+            return jsonResponse(200, { allowed: true });
+          }
+          const issued = issuer.issue(subject);
+          await calls.registerPermit(subject, issued.callId, issued.permit);
+          return jsonResponse(200, {
+            callId: issued.callId, startPermit: issued.permit, expiresAtMs: issued.expiresAtMs,
+          });
+        } catch (error) {
+          if (error instanceof CostGuardError && error.code === 'FEATURE_PAUSED') {
+            throw new ApiError(503, 'FEATURE_PAUSED', '通話を一時停止しています。');
+          }
+          if (error instanceof CostGuardError && error.code === 'FEATURE_NOT_AVAILABLE') throw errors.notAvailable();
+          throw errors.unavailable();
+        }
       }
       const occupationLearning = await handleOccupationLearning(request);
       if (occupationLearning) return occupationLearning;

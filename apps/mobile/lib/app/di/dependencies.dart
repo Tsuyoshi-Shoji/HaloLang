@@ -12,6 +12,7 @@ import 'package:halolang/core/device/data/device_token_client.dart';
 import 'package:halolang/core/device/data/platform_device_identity.dart';
 import 'package:halolang/core/device/domain/device_attestation.dart';
 import 'package:halolang/core/device/domain/device_identity.dart';
+import 'package:halolang/core/errors/result.dart';
 import 'package:halolang/core/network/api_client.dart';
 import 'package:halolang/core/network/device_token_interceptor.dart';
 import 'package:halolang/core/storage/external_ai_consent.dart';
@@ -45,6 +46,7 @@ import 'package:halolang/features/chat/domain/ai_response_report.dart';
 import 'package:halolang/features/chat/domain/chat_session_repository.dart';
 import 'package:halolang/features/chat_list/application/chat_list_cubit.dart';
 import 'package:halolang/features/feedback/data/dio_feedback_repository.dart';
+import 'package:halolang/features/feedback/data/feedback_consent_interceptor.dart';
 import 'package:halolang/features/feedback/domain/conversation_feedback.dart';
 import 'package:halolang/features/feedback/data/local_feedback_repository.dart';
 import 'package:halolang/features/initial_settings/presentation/bloc/initial_settings_cubit.dart';
@@ -112,6 +114,7 @@ GetIt createDependencies({
   final store =
       localStores?.settings ??
       SecureSettingsStore(storage ?? legacySettingsSecureStorage);
+  final consent = _SessionConsent(store);
   final sessions = localStores?.chatSessions ?? InMemoryChatSessionRepository();
 
   const apiBaseUrl = String.fromEnvironment('API_BASE_URL');
@@ -163,6 +166,7 @@ GetIt createDependencies({
     callTokenProvider = tokens;
     final apiDio = createDio();
     apiDio.interceptors.add(DeviceTokenInterceptor(tokens, apiDio));
+    apiDio.interceptors.add(FeedbackConsentInterceptor(consent));
     final api = ApiClient(apiDio);
     feedbackApi = api;
     // チャットは SSE のため、認可ヘッダーを自前で付ける（Interceptor なし）。
@@ -170,6 +174,7 @@ GetIt createDependencies({
       createDio(),
       DeviceTokenChatAuthorizer(tokens),
       onUnauthorized: tokens.invalidate,
+      externalAiGate: consent,
     );
     sceneSource = DioOccupationLearningRepository(api);
     dependencies
@@ -193,10 +198,10 @@ GetIt createDependencies({
       );
     }
   }
-  final appDatabase = localStores?.appDatabase;
-  if (appDatabase != null) {
+  final learningDatabase = localStores?.learningDatabase;
+  if (learningDatabase != null) {
     dependencies.registerSingleton<OccupationLearningRepository>(
-      LocalOccupationLearningRepository(appDatabase, scenes: sceneSource),
+      LocalOccupationLearningRepository(learningDatabase, scenes: sceneSource),
     );
   }
   final api = feedbackApi;
@@ -206,10 +211,7 @@ GetIt createDependencies({
       conversationDatabase != null) {
     dependencies.registerSingleton<FeedbackRepository>(
       LocalFeedbackRepository(
-        remote: DioFeedbackRepository(
-          api,
-          externalAiGate: ExternalAiConsent(store),
-        ),
+        remote: DioFeedbackRepository(api, externalAiGate: consent),
         database: conversationDatabase,
         sessions: sessions,
         occupationLearning:
@@ -224,12 +226,58 @@ GetIt createDependencies({
       LocalDataRetention(localStores.expiringData),
     );
   }
+  final pending = localStores?.pendingCalls;
+  final callConsent = LocalCallConsentRepository(
+    store,
+    key: 'halolang.closed_test_call_consent',
+    noticeVersion: '1',
+  );
+  if (pending != null &&
+      realtimeCallClient == null &&
+      api != null &&
+      callTokenProvider != null &&
+      kReleaseMode &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      const bool.fromEnvironment('ENABLE_CLOSED_TEST_CALLS')) {
+    final endpoint = Uri.tryParse(
+      const String.fromEnvironment('CLOSED_TEST_WSS_URL'),
+    );
+    if (endpoint != null) {
+      try {
+        // 利用権と予算はサーバー側の開始許可と中継で検証する。
+        realtimeCallClient = ClosedTestCallClient(
+          endpoint: endpoint,
+          api: api,
+          authorizer: callTokenProvider,
+          store: pending.database,
+          lock: pending.lock,
+          canStart: () async {
+            if (!await consent.allowsExternalSend()) return false;
+            final current = await callConsent.hasCurrentConsent();
+            return current is Success<bool> && current.value;
+          },
+          canContinue: () => !consent.revoked,
+        );
+      } on ArgumentError {
+        // 接続先が不正なら通話を非表示にし、チャットと設定は利用可能にする。
+      }
+    }
+  }
+  final closedTest = realtimeCallClient is ClosedTestCallClient;
+  if (closedTest) {
+    consent.onWithdraw = realtimeCallClient.consentRevoked;
+    // 未確定の停止・精算があれば、新規開始前に同じ排他下で照会する。
+    dependencies.registerSingleton(realtimeCallClient.recoverPending());
+  }
   final onDeviceCallsEnabled =
+      !closedTest &&
       kDebugMode &&
       onDeviceCallApi != null &&
       (onDeviceSpeechFactory != null || onDeviceSpeechLoader != null);
   final qwenValidationEndpoint =
-      kDebugMode && const bool.fromEnvironment('ENABLE_QWEN_VALIDATION_CALLS')
+      !closedTest &&
+          kDebugMode &&
+          const bool.fromEnvironment('ENABLE_QWEN_VALIDATION_CALLS')
       ? _qwenValidationWsUri(qwenValidationWsUrl)
       : null;
   final qwenValidationClient =
@@ -244,7 +292,9 @@ GetIt createDependencies({
       localValidationEnabled && feedbackApi != null
       ? LocalValidationCallEntitlement(feedbackApi)
       : null;
-  final validationEntitlement = localValidationEntitlement != null
+  final validationEntitlement = closedTest && api != null
+      ? FetchEntitlementUseCase(ClosedTestCallEntitlement(api))
+      : localValidationEntitlement != null
       ? FetchEntitlementUseCase(localValidationEntitlement)
       : null;
   if (localValidationEnabled &&
@@ -256,6 +306,7 @@ GetIt createDependencies({
     );
   }
   dependencies
+    ..registerSingleton<ExternalAiSendGate>(consent)
     ..registerSingleton<OnDeviceCallAvailability>(
       OnDeviceCallAvailability(onDeviceCallsEnabled),
     )
@@ -265,7 +316,9 @@ GetIt createDependencies({
       LocalCallPreferencesRepository(store),
     )
     ..registerSingleton<CallConsentRepository>(
-      !onDeviceCallsEnabled && qwenValidationClient != null
+      closedTest
+          ? callConsent
+          : !onDeviceCallsEnabled && qwenValidationClient != null
           ? LocalCallConsentRepository(
               store,
               key: 'halolang.qwen_validation_call_consent',
@@ -285,16 +338,14 @@ GetIt createDependencies({
               ? localValidationEntitlement
               : null) ??
           storeSubscriptions ??
+          (api == null ? null : DioEntitlementRepository(api)) ??
           const UnavailableEntitlementRepository(),
     )
     ..registerSingleton<AiChatClient>(
       aiChatClient ??
           (remoteChatClient == null
               ? null
-              : ExternalAiConsentGatedChatClient(
-                  remoteChatClient,
-                  ExternalAiConsent(store),
-                )) ??
+              : ExternalAiConsentGatedChatClient(remoteChatClient, consent)) ??
           const UnavailableAiChatClient(),
     )
     ..registerSingleton<RealtimeCallClient>(
@@ -323,7 +374,7 @@ GetIt createDependencies({
       () => ResolveStartupStepUseCase(
         dependencies<StartupRepository>(),
         dependencies<ProfileRepository>(),
-        ExternalAiConsent(store),
+        consent,
       ),
     )
     ..registerFactory(
@@ -396,22 +447,26 @@ GetIt createDependencies({
       return CallCubit(
         onDeviceClient ?? dependencies<RealtimeCallClient>(),
         dependencies<LoadProfileUseCase>(),
-        onDeviceCallsEnabled || qwenValidationClient != null
+        closedTest || onDeviceCallsEnabled || qwenValidationClient != null
             ? FlutterSoundRealtimeCallAudio(recordSampleRate: 16000)
             : dependencies<RealtimeCallAudio>(),
         historyRepository:
             conversationDatabase != null &&
-                (onDeviceClient != null || qwenValidationClient != null)
+                (closedTest ||
+                    onDeviceClient != null ||
+                    qwenValidationClient != null)
             ? DriftCallHistoryRepository(conversationDatabase)
             : null,
         historyDeletionCoordinator:
             dependencies<CallHistoryDeletionCoordinator>(),
         usesOnDeviceSpeech: onDeviceCallsEnabled,
+        usesClosedTestCalls: closedTest,
         usesQwenValidation:
             !onDeviceCallsEnabled && qwenValidationClient != null,
         consentRepository: dependencies<CallConsentRepository>(),
-        externalAiGate: onDeviceClient != null || qwenValidationClient != null
-            ? ExternalAiConsent(store)
+        externalAiGate:
+            closedTest || onDeviceClient != null || qwenValidationClient != null
+            ? consent
             : null,
         callPreferences: dependencies<CallPreferencesUseCase>(),
         feedbackRepository:
@@ -435,7 +490,7 @@ GetIt createDependencies({
         dependencies<AcceptTermsUseCase>(),
       ),
     )
-    ..registerFactory(() => ExternalAiConsentCubit(ExternalAiConsent(store)))
+    ..registerFactory(() => ExternalAiConsentCubit(consent))
     ..registerFactory(
       () => InitialSettingsCubit(dependencies<SaveProfileUseCase>()),
     )
@@ -453,6 +508,64 @@ GetIt createDependencies({
       () => CallPreferencesCubit(dependencies<CallPreferencesUseCase>()),
     );
   return dependencies;
+}
+
+/// 撤回操作の開始時点で音声の送受信を止め、保存失敗時にも再開しない。
+class _SessionConsent extends ExternalAiConsent {
+  _SessionConsent(super.store);
+
+  bool revoked = false;
+  bool _confirmedInSession = false;
+  void Function()? onWithdraw;
+  int _revision = 0;
+  Future<void> _writeTail = Future<void>.value();
+
+  Future<Result<void>> _write(Future<Result<void>> Function() operation) {
+    final result = _writeTail.then((_) => operation());
+    _writeTail = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
+
+  @override
+  Future<bool> allowsExternalSend() async =>
+      !revoked && await super.allowsExternalSend() && !revoked;
+
+  @override
+  Future<Result<ExternalAiConsentStatus>> status() async {
+    final result = await super.status();
+    if (result is Success<ExternalAiConsentStatus> &&
+        result.value == ExternalAiConsentStatus.accepted) {
+      if (revoked) return const Failure(FailureKind.storage);
+      if (!_confirmedInSession) {
+        return const Success(ExternalAiConsentStatus.reconsentRequired);
+      }
+    }
+    return result;
+  }
+
+  @override
+  Future<Result<void>> declineCurrentNotice() {
+    _revision++;
+    revoked = true;
+    _confirmedInSession = false;
+    onWithdraw?.call();
+    return _write(super.declineCurrentNotice);
+  }
+
+  @override
+  Future<Result<void>> acceptCurrentNotice() async {
+    final revision = ++_revision;
+    final result = await _write(super.acceptCurrentNotice);
+    if (result is Success<void>) {
+      if (revision != _revision) return const Failure(FailureKind.unavailable);
+      _confirmedInSession = true;
+      revoked = false;
+    }
+    return result;
+  }
 }
 
 class _ValidationDeviceIdentity implements DeviceIdentity {

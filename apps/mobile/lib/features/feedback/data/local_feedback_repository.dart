@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:halolang/core/database/conversation_database.dart';
 import 'package:halolang/core/logging/app_logger.dart';
 import 'package:halolang/core/models/learning_preferences.dart';
+import 'package:halolang/core/storage/daily_feedback_retention.dart';
 import 'package:halolang/features/chat/domain/chat_conversation.dart';
 import 'package:halolang/features/chat/domain/chat_message.dart';
 import 'package:halolang/features/chat/domain/chat_session_repository.dart';
@@ -10,18 +11,24 @@ import 'package:halolang/features/feedback/data/dio_feedback_repository.dart';
 import 'package:halolang/features/feedback/domain/conversation_feedback.dart';
 import 'package:halolang/features/occupation_learning/domain/occupation_learning.dart';
 
-class LocalFeedbackRepository implements FeedbackRepository {
+class LocalFeedbackRepository
+    implements FeedbackRepository, DailyFeedbackInvalidation {
   LocalFeedbackRepository({
     required this._remote,
     required this._database,
     required this._sessions,
     required this._occupationLearning,
+    this.clock,
   });
 
   final DioFeedbackRepository _remote;
   final ConversationDatabase _database;
   final ChatSessionRepository _sessions;
   final OccupationLearningRepository? _occupationLearning;
+  final DateTime Function()? clock;
+
+  @override
+  Stream<void> get dailyFeedbackInvalidations => _database.historyInvalidations;
   static final _id = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
     caseSensitive: false,
@@ -32,7 +39,11 @@ class LocalFeedbackRepository implements FeedbackRepository {
   Future<ConversationFeedback?> load(String conversationId) async {
     if (!_id.hasMatch(conversationId)) throw FeedbackFailure.unavailable;
     try {
+      final generation = _database.historyGeneration;
       final stored = await _database.loadConversationFeedback(conversationId);
+      if (generation != _database.historyGeneration) {
+        throw StateError('history_deleted_during_feedback_load');
+      }
       return stored == null ? null : _decodeFeedback(jsonDecode(stored));
     } on Object {
       AppLogger.warning('conversation_feedback_load_failed');
@@ -43,9 +54,13 @@ class LocalFeedbackRepository implements FeedbackRepository {
   @override
   Future<ConversationFeedback> generate(String conversationId) async {
     if (!_id.hasMatch(conversationId)) throw FeedbackFailure.unavailable;
+    final generation = _database.historyGeneration;
     final conversation = _sessions.findConversation(conversationId);
     if (conversation == null) throw FeedbackFailure.unavailable;
     final messages = _userMessages(conversation);
+    final persistentGeneration = await _captureFeedbackGeneration(generation, [
+      conversationId,
+    ]);
     final result = await _remote.generateFromMessages(
       path: '/v1/feedback/generate',
       learningLanguage: conversation.learningLanguage,
@@ -57,7 +72,13 @@ class LocalFeedbackRepository implements FeedbackRepository {
         conversationId,
         jsonEncode(_encodeFeedback(result)),
         result.createdAt,
+        expectedHistoryGeneration: generation,
+        expectedPersistentGeneration: persistentGeneration,
       );
+      await _ensureFeedbackGeneration(persistentGeneration);
+      if (generation != _database.historyGeneration) {
+        throw StateError('history_deleted_during_feedback_generation');
+      }
     } on Object {
       AppLogger.warning('conversation_feedback_save_failed');
       throw FeedbackFailure.unavailable;
@@ -73,6 +94,14 @@ class LocalFeedbackRepository implements FeedbackRepository {
       } on Object {
         AppLogger.warning('learning_record_update_failed');
       }
+    }
+    try {
+      await _ensureFeedbackGeneration(persistentGeneration);
+      if (generation != _database.historyGeneration) {
+        throw StateError('history_deleted_during_feedback_generation');
+      }
+    } on Object {
+      throw FeedbackFailure.unavailable;
     }
     return result;
   }
@@ -94,7 +123,7 @@ class LocalFeedbackRepository implements FeedbackRepository {
         '${month.year.toString().padLeft(4, '0')}-'
         '${month.month.toString().padLeft(2, '0')}';
     try {
-      final rows = await _database.loadDailyFeedbacks(monthKey);
+      final rows = await _loadRetainedDailyRows(monthKey);
       final result = <DateTime, DailyFeedback>{};
       for (final row in rows) {
         final date = _parseDate(row.date);
@@ -127,6 +156,7 @@ class LocalFeedbackRepository implements FeedbackRepository {
     required DateTime startAt,
     required DateTime endAt,
   }) async {
+    final historyGeneration = _database.historyGeneration;
     final samples =
         _sessions
             .getConversations()
@@ -161,6 +191,10 @@ class LocalFeedbackRepository implements FeedbackRepository {
         )
         ? ConversationMode.business
         : ConversationMode.daily;
+    final persistentGeneration = await _captureFeedbackGeneration(
+      historyGeneration,
+      sameLanguage.map((sample) => sample.conversation.id),
+    );
     final result = await _remote.generateFromMessages(
       path: '/v1/feedback/daily/chat',
       learningLanguage: language,
@@ -174,7 +208,13 @@ class LocalFeedbackRepository implements FeedbackRepository {
         'chat',
         jsonEncode(_encodeFeedback(result)),
         result.createdAt,
+        expectedHistoryGeneration: historyGeneration,
+        expectedPersistentGeneration: persistentGeneration,
       );
+      await _ensureFeedbackGeneration(persistentGeneration);
+      if (historyGeneration != _database.historyGeneration) {
+        throw StateError('history_deleted_during_feedback_generation');
+      }
     } on Object {
       AppLogger.warning('daily_feedback_save_failed');
       throw FeedbackFailure.unavailable;
@@ -191,10 +231,34 @@ class LocalFeedbackRepository implements FeedbackRepository {
     required List<String> messages,
   }) async {
     if (!_sessionId.hasMatch(sessionId)) throw FeedbackFailure.unavailable;
-    final current = await _loadCallEnvelope(date);
-    final sessions = current?['sessions'];
-    if (sessions is Map<String, Object?> && sessions.containsKey(sessionId)) {
-      return _decodeFeedback(current?['feedback']);
+    final historyGeneration = _database.historyGeneration;
+    final persistentGeneration = await _captureFeedbackGeneration(
+      historyGeneration,
+      const [],
+    );
+    final ({Map<String, Object?> value, int retentionStartMs})? current;
+    try {
+      current = await _loadCallEnvelope(date);
+    } on Object {
+      throw FeedbackFailure.unavailable;
+    }
+    final sessions = current?.value['sessions'];
+    if (sessions is Map<String, Object?> &&
+        sessions.containsKey(sessionId) &&
+        current!.retentionStartMs >
+            (clock?.call() ?? DateTime.now())
+                .toUtc()
+                .subtract(dailyFeedbackRetention)
+                .millisecondsSinceEpoch) {
+      if (historyGeneration != _database.historyGeneration) {
+        throw FeedbackFailure.unavailable;
+      }
+      try {
+        await _ensureFeedbackGeneration(persistentGeneration);
+      } on Object {
+        throw FeedbackFailure.unavailable;
+      }
+      return _decodeFeedback(current.value['feedback']);
     }
     final result = await _remote.generateFromMessages(
       path: '/v1/feedback/daily/call',
@@ -204,15 +268,38 @@ class LocalFeedbackRepository implements FeedbackRepository {
       date: date,
       forCall: true,
     );
+    final completedAt = (clock?.call() ?? DateTime.now()).toUtc();
+    final cutoffMs = completedAt
+        .subtract(dailyFeedbackRetention)
+        .millisecondsSinceEpoch;
+    if (result.createdAt.millisecondsSinceEpoch <= cutoffMs ||
+        result.createdAt.isAfter(completedAt)) {
+      throw FeedbackFailure.unavailable;
+    }
+    final retainedSessions =
+        current != null && current.retentionStartMs > cutoffMs
+        ? sessions
+        : null;
     final entries = <String, Object?>{
-      if (sessions is Map<String, Object?>) ...sessions,
+      if (retainedSessions is Map<String, Object?>) ...retainedSessions,
       sessionId: _encodeFeedback(
         result,
         sessionIndex:
-            (sessions is Map<String, Object?> ? sessions.length : 0) + 1,
+            (retainedSessions is Map<String, Object?>
+                ? retainedSessions.length
+                : 0) +
+            1,
       ),
     };
     final aggregate = _aggregateCallFeedback(entries.values);
+    // 本文の生成日時とは別に、既存行で確定した短い保持期限を引き継ぐ。
+    final resultCreatedAtMs = result.createdAt.millisecondsSinceEpoch;
+    final retentionStartMs =
+        current != null &&
+            retainedSessions is Map<String, Object?> &&
+            current.retentionStartMs < resultCreatedAtMs
+        ? current.retentionStartMs
+        : resultCreatedAtMs;
     try {
       await _database.saveDailyFeedback(
         _dateKey(date),
@@ -221,13 +308,48 @@ class LocalFeedbackRepository implements FeedbackRepository {
           'sessions': entries,
           'feedback': _encodeFeedback(aggregate),
         }),
-        aggregate.createdAt,
+        DateTime.fromMillisecondsSinceEpoch(retentionStartMs, isUtc: true),
+        expectedHistoryGeneration: historyGeneration,
+        expectedPersistentGeneration: persistentGeneration,
       );
+      await _ensureFeedbackGeneration(persistentGeneration);
+      if (historyGeneration != _database.historyGeneration) {
+        throw StateError('history_deleted_during_feedback_generation');
+      }
     } on Object {
       AppLogger.warning('daily_feedback_save_failed');
       throw FeedbackFailure.unavailable;
     }
+    if (retentionStartMs <=
+        (clock?.call() ?? DateTime.now())
+            .toUtc()
+            .subtract(dailyFeedbackRetention)
+            .millisecondsSinceEpoch) {
+      throw FeedbackFailure.unavailable;
+    }
     return aggregate;
+  }
+
+  Future<int> _captureFeedbackGeneration(
+    int localGeneration,
+    Iterable<String> conversationIds,
+  ) async {
+    try {
+      final generation = await _database.readFeedbackGeneration();
+      await _database.verifyFeedbackSources(generation, conversationIds);
+      if (localGeneration != _database.historyGeneration) {
+        throw StateError('history_deleted_during_feedback_generation');
+      }
+      return generation;
+    } on Object {
+      throw FeedbackFailure.unavailable;
+    }
+  }
+
+  Future<void> _ensureFeedbackGeneration(int expectedGeneration) async {
+    if (await _database.readFeedbackGeneration() != expectedGeneration) {
+      throw StateError('history_deleted_during_feedback_generation');
+    }
   }
 
   @override
@@ -240,15 +362,45 @@ class LocalFeedbackRepository implements FeedbackRepository {
     }
   }
 
-  Future<Map<String, Object?>?> _loadCallEnvelope(DateTime date) async {
+  Future<({Map<String, Object?> value, int retentionStartMs})?>
+  _loadCallEnvelope(DateTime date) async {
     final month = _dateKey(date).substring(0, 7);
-    final rows = await _database.loadDailyFeedbacks(month);
+    final rows = await _loadRetainedDailyRows(month);
     final row = rows
         .where((item) => item.date == _dateKey(date) && item.kind == 'call')
         .firstOrNull;
     if (row == null) return null;
     final value = jsonDecode(row.json);
-    return value is Map<String, Object?> ? value : null;
+    final now = (clock?.call() ?? DateTime.now()).toUtc();
+    final oldest = dailyFeedbackRetentionStart(row, now);
+    return value is Map<String, Object?> &&
+            oldest != null &&
+            oldest > now.subtract(dailyFeedbackRetention).millisecondsSinceEpoch
+        ? (value: value, retentionStartMs: oldest)
+        : null;
+  }
+
+  Future<List<DailyFeedbackRow>> _loadRetainedDailyRows(String month) async {
+    final historyGeneration = _database.historyGeneration;
+    final rows = await _database.loadDailyFeedbacks(month);
+    if (historyGeneration != _database.historyGeneration) return const [];
+    final now = (clock?.call() ?? DateTime.now()).toUtc();
+    final cutoffMs = now
+        .subtract(dailyFeedbackRetention)
+        .millisecondsSinceEpoch;
+    final retained = <DailyFeedbackRow>[];
+    for (final row in rows) {
+      final oldest = dailyFeedbackRetentionStart(row, now);
+      if (oldest == null) {
+        if (await _database.deleteDailyFeedbackIfUnchanged(row) != 1) {
+          throw StateError('daily_feedback_changed_during_retention');
+        }
+      } else if (oldest > cutoffMs) {
+        retained.add(row);
+      }
+    }
+    if (historyGeneration != _database.historyGeneration) return const [];
+    return retained;
   }
 
   List<String> _userMessages(ChatConversation conversation) => _boundedMessages(
@@ -325,6 +477,9 @@ class LocalFeedbackRepository implements FeedbackRepository {
       );
     }
     final latest = feedback.last;
+    final oldestCreatedAt = feedback
+        .map((item) => item.createdAt)
+        .reduce((first, second) => first.isBefore(second) ? first : second);
     return ConversationFeedback(
       scores: scores,
       hints: hints.take(2).toList(),
@@ -338,7 +493,7 @@ class LocalFeedbackRepository implements FeedbackRepository {
       nextStepEvidenceMessageIndices: _combinedEvidence(
         latest.nextStepEvidenceMessageIndices,
       ),
-      createdAt: latest.createdAt,
+      createdAt: oldestCreatedAt,
     );
   }
 

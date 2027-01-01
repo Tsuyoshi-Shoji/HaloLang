@@ -183,6 +183,12 @@ class _MockSettingScreenState extends State<MockSettingScreen> {
                 ),
                 const Divider(indent: 16, endIndent: 16),
                 _SettingTile(
+                  icon: Icons.privacy_tip_outlined,
+                  label: l10n.settingExternalAiConsent,
+                  readOnly: true,
+                ),
+                const Divider(indent: 16, endIndent: 16),
+                _SettingTile(
                   icon: Icons.balance_rounded,
                   label: l10n.mockCommercialLaw,
                   path: '/legal',

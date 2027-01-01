@@ -103,12 +103,14 @@ export class CostGuardMonitor {
     let recordedActivity = now;
     try { recordedActivity = await this.switches.readSalesActivity(now); }
     catch { await reportActivityFailure(); }
-    const decisions = guardStopDecisions({ ...sample, lastAdminOrMonitoringAtMs: recordedActivity }, now);
+    const decisions = [...guardStopDecisions({ ...sample, lastAdminOrMonitoringAtMs: recordedActivity }, now)];
     if (now - sample.lastEvaluationAtMs >= 300_000) {
-      // 集計処理の監視喪失だけでは停止しない。
       await attempt(() => this.notifications.enqueue(`monitor:${sample.sampleId}`, {
         code: 'monitorLost', severity: 'critical', occurredAtMs: now, values: {},
       }));
+      for (const feature of ['chatFree', 'chatPaid', 'occupation', 'call'] as const) {
+        decisions.push({ feature, code: 'monitorLost', scope: 'all', severity: 'critical' });
+      }
     }
     if (sample.runDailyChecks && sample.previousDayCallMs > 0 &&
         BigInt(sample.previousDayCallMicroyen) * 60_000n > BigInt(sample.previousDayCallMs) * 1_200_000n) {

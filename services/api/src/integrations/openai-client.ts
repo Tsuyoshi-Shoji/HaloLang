@@ -17,11 +17,21 @@ export interface AiProvider {
   }): Promise<string>;
 }
 
+export class UnavailableAiProvider implements AiProvider {
+  async isFlagged(): Promise<boolean> {
+    throw errors.unavailable();
+  }
+
+  async generate(): Promise<string> {
+    throw errors.unavailable();
+  }
+}
+
 export class OpenAiClient implements AiProvider {
   constructor(
     private readonly apiKey: string,
     private readonly requestTimeoutMs = 35_000,
-    private readonly fetcher: typeof fetch = fetch,
+    private readonly fetcher: typeof fetch = async () => { throw errors.unavailable(); },
   ) {
     if (apiKey.trim().length === 0) throw errors.unavailable();
   }

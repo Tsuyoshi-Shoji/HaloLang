@@ -17,6 +17,20 @@ void main() {
     entitlement = LocalValidationCallEntitlement(api);
   });
 
+  test('配布用通話は専用経路で明示的に許可された場合だけ利用できる', () async {
+    for (final allowed in [false, true]) {
+      when(() => api.request('GET', '/v1/calls/access')).thenAnswer(
+        (_) async => Response<Object?>(
+          requestOptions: RequestOptions(),
+          statusCode: 200,
+          data: {'allowed': allowed},
+        ),
+      );
+      final result = await ClosedTestCallEntitlement(api).fetchPlan();
+      expect(result is Success<Plan>, allowed);
+    }
+  });
+
   test('サーバーが許可したとき、通話用の利用権を返す', () async {
     when(() => api.request('GET', '/v1/validation/call-access')).thenAnswer(
       (_) async => Response<Object?>(

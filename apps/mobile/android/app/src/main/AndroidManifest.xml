@@ -10,7 +10,7 @@
         android:name="Manifest.permission.CAPTURE_AUDIO_OUTPUT"
         tools:node="remove" />
     <application
-        android:label="halolang"
+        android:label="HaloLang"
         android:name="${applicationName}"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"

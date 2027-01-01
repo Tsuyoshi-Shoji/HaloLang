@@ -13,6 +13,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 const conversationDatabaseFileName = 'conversations.sqlite';
 const appDatabaseFileName = 'app.sqlite';
+const learningRecordDatabaseFileName = 'learning_records.sqlite';
 
 /// SQLCipher が使えない（平文 SQLite が読み込まれた）ことを表す。
 ///
@@ -86,7 +87,7 @@ class ConversationDatabaseKeyStore {
 /// 会話 DB の鍵を新しい乱数鍵に交換する（全履歴削除時に旧鍵を破棄するため）。
 ///
 /// DB を新しい鍵で暗号化し直してから保存する。途中で失敗して鍵と DB が
-/// 食い違った場合は、次回起動時に [openConversationDatabase] が作り直す。
+/// 食い違った場合は、次回起動時に [openConversationDatabase] が利用を封止する。
 class ConversationDatabaseKeyRotator {
   const ConversationDatabaseKeyRotator(this._database, this._keys);
 
@@ -102,14 +103,23 @@ class ConversationDatabaseKeyRotator {
 
 /// 会話 DB を開く。[directory] は OS バックアップ対象外のディレクトリ。
 ///
-/// 保存済みの鍵で復号できない（SQLITE_NOTADB）場合は、復元不能なため作り直す。
+/// 既存DBの鍵や由来が不明な場合は消さずに封止する。
+/// [preserveUnreadable] を明示的に無効にした旧復旧経路だけは作り直す。
 Future<ConversationDatabase> openConversationDatabase({
   required Directory directory,
   required ConversationDatabaseKeyStore keys,
+  bool preserveUnreadable = true,
 }) async {
   final file = File(p.join(directory.path, conversationDatabaseFileName));
   var key = await keys.read();
   if (key == null) {
+    if (preserveUnreadable) {
+      for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+        if (await File('${file.path}$suffix').exists()) {
+          throw StateError('unreadable_conversation_origin_unconfirmed');
+        }
+      }
+    }
     // 鍵が失われた DB は復号できないため、ファイルごと破棄して作り直す。
     await deleteDatabaseFiles(file);
     key = await keys.create();
@@ -119,20 +129,40 @@ Future<ConversationDatabase> openConversationDatabase({
     await database.customSelect('SELECT 1').get();
     return database;
   } on Object catch (error) {
-    if (!isNotADatabaseError(error)) rethrow;
     await database.close();
+    if (preserveUnreadable || !isNotADatabaseError(error)) rethrow;
     await deleteDatabaseFiles(file);
     return _conversationDatabase(file, await keys.create());
   }
 }
 
-ConversationDatabase _conversationDatabase(File file, String keyHex) =>
-    ConversationDatabase(
-      NativeDatabase.createInBackground(
-        file,
-        setup: (database) => configureEncryptedDatabase(database, keyHex),
-      ),
-    );
+ConversationDatabase _conversationDatabase(
+  File file,
+  String keyHex,
+) => ConversationDatabase(
+  NativeDatabase.createInBackground(
+    file,
+    setup: (database) {
+      configureEncryptedDatabase(database, keyHex);
+      final version = database
+          .select('PRAGMA user_version')
+          .single
+          .values
+          .first;
+      if (!const {0, 1, 2, 3}.contains(version)) {
+        throw StateError('unknown_conversation_database_version');
+      }
+      if (version == 0 &&
+          database
+              .select(
+                "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
+              )
+              .isNotEmpty) {
+        throw StateError('unclassified_conversation_database');
+      }
+    },
+  ),
+);
 
 /// 鍵の不一致などで DB として読めないエラー（SQLITE_NOTADB = 26）か。
 bool isNotADatabaseError(Object error) {
@@ -144,8 +174,53 @@ bool isNotADatabaseError(Object error) {
 AppDatabase openAppDatabase(Directory directory) => AppDatabase(
   NativeDatabase.createInBackground(
     File(p.join(directory.path, appDatabaseFileName)),
+    setup: _configureRecordDatabase,
   ),
 );
+
+/// 学習記録専用。既存の符号化記録とスキーマを再利用し、利用者設定は移さない。
+///
+/// 会話本文・音声・資格情報を保存せず、暗号鍵は追加しない。
+AppDatabase openLearningRecordDatabase(Directory noBackupDirectory) =>
+    AppDatabase(
+      NativeDatabase.createInBackground(
+        File(p.join(noBackupDirectory.path, learningRecordDatabaseFileName)),
+        setup: _configureRecordDatabase,
+      ),
+    );
+
+void _configureRecordDatabase(Database database) {
+  final version = database.select('PRAGMA user_version').single.values.first;
+  if (version != 0 && version != 1) {
+    throw StateError('unknown_record_database_version');
+  }
+  if (version == 0 &&
+      database
+          .select(
+            "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
+          )
+          .isNotEmpty) {
+    throw StateError('unclassified_record_database');
+  }
+  database.execute('PRAGMA secure_delete = ON');
+}
+
+/// 他テーブルを残したまま旧学習記録のページを整理し、WALの残存も検査する。
+Future<void> scrubLegacyLearningRecords(AppDatabase database) async {
+  final mode = await database
+      .customSelect('PRAGMA journal_mode = DELETE')
+      .getSingle();
+  if (!const {'delete', 'memory'}.contains(mode.data['journal_mode'])) {
+    throw StateError('learning_record_journal_mode_unavailable');
+  }
+  await database.customStatement('VACUUM');
+  final rows = await database
+      .customSelect('PRAGMA wal_checkpoint(TRUNCATE)')
+      .get();
+  if (rows.length != 1 || rows.single.data['busy'] != 0) {
+    throw StateError('legacy_learning_record_checkpoint_failed');
+  }
+}
 
 Future<void> deleteDatabaseFiles(File file) async {
   for (final suffix in const ['', '-wal', '-shm', '-journal']) {

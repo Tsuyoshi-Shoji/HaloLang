@@ -15,8 +15,26 @@ void main() {
     'zh': '所有年龄段',
     'ko': '모든 연령',
   };
+  const closedTestTermsByLanguage = {
+    'ja': 'クローズドテスト特則（草案）',
+    'en': 'Closed test terms (draft)',
+    'zh': '封闭测试特别条款（草案）',
+    'ko': '비공개 테스트 특칙(초안)',
+  };
+  const closedTestPrivacyByLanguage = {
+    'ja': 'クローズドテストの情報取扱い（草案）',
+    'en': 'Closed test data handling (draft)',
+    'zh': '封闭测试的数据处理（草案）',
+    'ko': '비공개 테스트의 정보 처리(초안)',
+  };
+  const restartConsentByLanguage = {
+    'ja': 'アプリの再起動後は改めて同意を確認',
+    'en': 'the app asks again after it restarts',
+    'zh': '应用重新启动后也会再次确认',
+    'ko': '앱이 다시 시작되면 동의 여부를 다시 확인',
+  };
   for (final entry in allAgesByLanguage.entries) {
-    test('${entry.key}の同梱文書を読むとき、対象年齢と暫定バージョンが取得できる', () async {
+    test('${entry.key}の同梱文書を読むとき、対象年齢と候補バージョンが取得できる', () async {
       final code = entry.key;
       final result = await AssetLegalDocumentRepository(rootBundle).load(code);
       final documents = (result as Success<LegalDocuments>).value;
@@ -28,6 +46,12 @@ void main() {
       expect(documents.version, currentLegalVersion);
       expect(documents.terms, contains(entry.value));
       expect(documents.privacy, contains(entry.value));
+      expect(documents.terms, contains(closedTestTermsByLanguage[code]));
+      expect(documents.privacy, contains(closedTestPrivacyByLanguage[code]));
+      expect(documents.terms, contains('halolang.help@gmail.com'));
+      expect(documents.privacy, contains('halolang.help@gmail.com'));
+      expect(documents.privacy, contains('ZDR'));
+      expect(documents.privacy, contains(restartConsentByLanguage[code]));
       expect(documents.privacy, contains('180'));
       expect(documents.terms, contains('900'));
       expect(documents.terms, contains('Qwen Realtime'));

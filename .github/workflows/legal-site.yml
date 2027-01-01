@@ -52,9 +52,16 @@ jobs:
         inputs.publish_approved == true &&
         github.ref == 'refs/heads/main' &&
         vars.LEGAL_SITE_APPROVED == 'true' &&
-        vars.CONTACT_FORM_VERIFIED == 'true' &&
-        vars.CONTACT_FORM_URL != '' &&
-        vars.CONTACT_API_ORIGIN != '' &&
+        vars.PUBLIC_SUPPORT_EMAIL != '' &&
+        vars.OPERATOR_PUBLIC_NAME != '' &&
+        (
+          (vars.CONTACT_MODE == 'email' &&
+           vars.PUBLIC_SUPPORT_EMAIL_VERIFIED == 'true' &&
+           vars.CONTACT_FORM_URL == '' && vars.CONTACT_API_ORIGIN == '') ||
+          ((vars.CONTACT_MODE == '' || vars.CONTACT_MODE == 'form') &&
+           vars.CONTACT_FORM_VERIFIED == 'true' &&
+           vars.CONTACT_FORM_URL != '' && vars.CONTACT_API_ORIGIN != '')
+        ) &&
         vars.APPROVED_LEGAL_VERSION != ''
       }}
     needs: verify
@@ -77,6 +84,11 @@ jobs:
       - name: Build approved production site
         env:
           APPROVED_LEGAL_VERSION: ${{ vars.APPROVED_LEGAL_VERSION }}
+          PUBLIC_SUPPORT_EMAIL: ${{ vars.PUBLIC_SUPPORT_EMAIL }}
+          OPERATOR_PUBLIC_NAME: ${{ vars.OPERATOR_PUBLIC_NAME }}
+          PUBLIC_SUPPORT_EMAIL_VERIFIED: ${{ vars.PUBLIC_SUPPORT_EMAIL_VERIFIED }}
+          CONTACT_FORM_VERIFIED: ${{ vars.CONTACT_FORM_VERIFIED }}
+          CONTACT_MODE: ${{ vars.CONTACT_MODE || 'form' }}
           CONTACT_FORM_URL: ${{ vars.CONTACT_FORM_URL }}
           CONTACT_API_ORIGIN: ${{ vars.CONTACT_API_ORIGIN }}
         run: node apps/legal-site/scripts/build.mjs --mode production --out-dir apps/legal-site/_site

@@ -66,6 +66,55 @@ void main() {
     );
   });
 
+  for (final (accept, previous) in <(bool, String)>[
+    (true, 'declined:${ExternalAiConsent.noticeVersion}'),
+    (false, ExternalAiConsent.noticeVersion),
+  ]) {
+    test('${accept ? "同意" : "撤回"}の保存値が更新されないとき、成功を返さない', () async {
+      final store = _SettingsStore();
+      when(
+        () => store.write(ExternalAiConsent.storageKey, any()),
+      ).thenAnswer((_) async => const Success(null));
+      when(
+        () => store.read(ExternalAiConsent.storageKey),
+      ).thenAnswer((_) async => Success(previous));
+      final consent = ExternalAiConsent(store);
+
+      final result = accept
+          ? await consent.acceptCurrentNotice()
+          : await consent.declineCurrentNotice();
+
+      expect(result, isA<Failure<void>>());
+    });
+  }
+
+  test('撤回後の保存値を確認できないとき、成功を返さない', () async {
+    final store = _SettingsStore();
+    when(
+      () => store.write(ExternalAiConsent.storageKey, any()),
+    ).thenAnswer((_) async => const Success(null));
+    when(
+      () => store.read(ExternalAiConsent.storageKey),
+    ).thenAnswer((_) async => const Failure(FailureKind.storage));
+
+    expect(
+      await ExternalAiConsent(store).declineCurrentNotice(),
+      isA<Failure<void>>(),
+    );
+  });
+
+  test('同意の保存中に例外が発生したとき、失敗を返す', () async {
+    final store = _SettingsStore();
+    when(
+      () => store.write(ExternalAiConsent.storageKey, any()),
+    ).thenThrow(StateError('storage unavailable'));
+
+    expect(
+      await ExternalAiConsent(store).acceptCurrentNotice(),
+      isA<Failure<void>>(),
+    );
+  });
+
   group('status', () {
     for (final (stored, expected) in <(String?, ExternalAiConsentStatus)>[
       (null, ExternalAiConsentStatus.notAnswered),
@@ -117,6 +166,7 @@ void main() {
       ExternalAiConsentStatus.declined,
     );
     expect(await consent.allowsExternalSend(), isFalse);
+    expect(await ExternalAiConsent(store).allowsExternalSend(), isFalse);
   });
 
   test('読み込みの失敗や例外のとき、送信を許可しない', () async {
@@ -131,6 +181,7 @@ void main() {
       () => store.read(ExternalAiConsent.storageKey),
     ).thenThrow(StateError('storage unavailable'));
     expect(await consent.allowsExternalSend(), isFalse);
+    expect(await consent.status(), isA<Failure<ExternalAiConsentStatus>>());
   });
 
   test('拒否の保存に失敗したとき、失敗を返し同意済みにしない', () async {

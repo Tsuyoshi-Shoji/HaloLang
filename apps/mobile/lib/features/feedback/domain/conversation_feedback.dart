@@ -55,6 +55,10 @@ class ConversationFeedback {
 
 enum DailyFeedbackKind { chat, call }
 
+abstract interface class DailyFeedbackInvalidation {
+  Stream<void> get dailyFeedbackInvalidations;
+}
+
 class DailyFeedback {
   const DailyFeedback({required this.date, this.chat, this.call});
 

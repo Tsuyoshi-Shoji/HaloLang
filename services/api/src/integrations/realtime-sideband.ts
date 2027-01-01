@@ -17,11 +17,7 @@ export class RealtimeSideband {
     private readonly moderate: (texts: readonly string[]) => Promise<boolean>,
     private readonly hangup: (callId: string) => Promise<void>,
     private readonly connect: (url: string, apiKey: string) => WebSocket =
-      (url, apiKey) => new WebSocket(url, {
-        headers: { Authorization: `Bearer ${apiKey}` },
-        handshakeTimeout: 10_000,
-        maxPayload: 1024 * 1024,
-      }),
+      () => { throw new Error('ZDR確認が未受入です。'); },
   ) {}
 
   async open(callId: string, durationMs: number): Promise<SidebandSession> {
@@ -32,7 +28,17 @@ export class RealtimeSideband {
 
     const url = new URL('wss://api.openai.com/v1/realtime');
     url.searchParams.set('call_id', callId);
-    const socket = this.connect(url.toString(), this.apiKey);
+    let socket: WebSocket;
+    try {
+      socket = this.connect(url.toString(), this.apiKey);
+    } catch {
+      try {
+        await this.hangup(callId);
+      } catch {
+        throw new Error('通話監視に接続できず、通話停止の受付も確認できません。');
+      }
+      throw new Error('通話監視に接続できません。');
+    }
     let active = true;
     let settled = false;
     let awaitingPong = false;

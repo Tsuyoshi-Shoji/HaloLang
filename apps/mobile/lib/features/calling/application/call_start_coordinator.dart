@@ -123,13 +123,22 @@ class CallStartCoordinator {
           _validStoredRecord(record) &&
           (status == CallRecoveryStatus.neverStarted ||
               status == CallRecoveryStatus.stoppedAndSettled) &&
-          await _store.clearIfMatches(record)) {
+          await _clearRecovered(record, status)) {
         return CallStartAttempt.recovered;
       }
     } on Object {
       // 照会・停止要求・削除が不明でも保留を維持する。
     }
     return CallStartAttempt.pending;
+  }
+
+  Future<bool> _clearRecovered(String record, CallRecoveryStatus status) {
+    final store = _store;
+    final held = lock;
+    if (store is MigratingPendingCallStartStore && held != null) {
+      return store.clearAfterRecovery(record, status, held);
+    }
+    return store.clearIfMatches(record);
   }
 
   bool _validPermit(CallStartPermit value) {

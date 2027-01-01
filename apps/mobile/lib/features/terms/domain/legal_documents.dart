@@ -1,6 +1,6 @@
-const currentLegalVersion = 'development-7';
+const currentLegalVersion = '1.0.0';
 
-// 公開窓口・公開先が確定し、全言語の文面が正式承認されるまで未設定とする。
+// 全言語の文面と本番条件の確認後、運営者が公開を承認するまで未設定とする。
 const String? approvedLegalVersion = null;
 
 class LegalDocuments {

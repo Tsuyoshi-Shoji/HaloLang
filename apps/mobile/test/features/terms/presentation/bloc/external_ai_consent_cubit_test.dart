@@ -11,16 +11,53 @@ class _SettingsStore extends Mock implements SettingsStore {}
 
 void main() {
   late _SettingsStore store;
+  String? saved;
 
   setUp(() {
     store = _SettingsStore();
-    when(
-      () => store.write(any(), any()),
-    ).thenAnswer((_) async => const Success(null));
+    saved = null;
+    when(() => store.read(any())).thenAnswer((_) async => Success(saved));
+    when(() => store.write(any(), any())).thenAnswer((invocation) async {
+      saved = invocation.positionalArguments[1] as String;
+      return const Success(null);
+    });
   });
 
   ExternalAiConsentCubit build() =>
       ExternalAiConsentCubit(ExternalAiConsent(store));
+
+  blocTest<ExternalAiConsentCubit, ExternalAiConsentState>(
+    '現行版への同意状態を読み込めるとき、同意済みを表示する',
+    setUp: () {
+      when(
+        () => store.read(ExternalAiConsent.storageKey),
+      ).thenAnswer((_) async => const Success(ExternalAiConsent.noticeVersion));
+    },
+    build: build,
+    act: (cubit) => cubit.loadStatus(),
+    expect: () => const [
+      ExternalAiConsentState(statusLoadStatus: OperationStatus.loading),
+      ExternalAiConsentState(
+        statusLoadStatus: OperationStatus.success,
+        consentStatus: ExternalAiConsentStatus.accepted,
+      ),
+    ],
+  );
+
+  blocTest<ExternalAiConsentCubit, ExternalAiConsentState>(
+    '同意状態を読み込めないとき、失敗状態を返す',
+    setUp: () {
+      when(
+        () => store.read(ExternalAiConsent.storageKey),
+      ).thenAnswer((_) async => const Failure(FailureKind.storage));
+    },
+    build: build,
+    act: (cubit) => cubit.loadStatus(),
+    expect: () => const [
+      ExternalAiConsentState(statusLoadStatus: OperationStatus.loading),
+      ExternalAiConsentState(statusLoadStatus: OperationStatus.failure),
+    ],
+  );
 
   blocTest<ExternalAiConsentCubit, ExternalAiConsentState>(
     '同意すると現行版の同意を保存する',
@@ -33,6 +70,7 @@ void main() {
       ),
       ExternalAiConsentState(
         saveStatus: OperationStatus.success,
+        consentStatus: ExternalAiConsentStatus.accepted,
         decision: ExternalAiConsentDecision.accepted,
       ),
     ],
@@ -55,6 +93,7 @@ void main() {
       ),
       ExternalAiConsentState(
         saveStatus: OperationStatus.success,
+        consentStatus: ExternalAiConsentStatus.declined,
         decision: ExternalAiConsentDecision.declined,
       ),
     ],
@@ -67,11 +106,11 @@ void main() {
     '保存に失敗すると失敗状態になり、再試行で保存できる',
     setUp: () {
       var calls = 0;
-      when(() => store.write(any(), any())).thenAnswer(
-        (_) async => calls++ == 0
-            ? const Failure<void>(FailureKind.storage)
-            : const Success(null),
-      );
+      when(() => store.write(any(), any())).thenAnswer((invocation) async {
+        if (calls++ == 0) return const Failure<void>(FailureKind.storage);
+        saved = invocation.positionalArguments[1] as String;
+        return const Success(null);
+      });
     },
     build: build,
     act: (cubit) async {
@@ -93,6 +132,7 @@ void main() {
       ),
       ExternalAiConsentState(
         saveStatus: OperationStatus.success,
+        consentStatus: ExternalAiConsentStatus.accepted,
         decision: ExternalAiConsentDecision.accepted,
       ),
     ],

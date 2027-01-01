@@ -4,6 +4,14 @@
 
 この API は学習用テキストチャットを提供します。履歴と現在のメッセージを生成前に、モデル応答全体を SSE 送信前にモデレーションします。ローカルは会話本文を永続保存しません。商用経路は現時点では匿名端末ごとに会話の直近文脈を DynamoDB に保存します（ステージ 2 で撤去予定）。
 
+<a id="validation-package"></a>
+
+## 東京の検証APIの配備前検査
+
+Windowsのリポジトリ直下で `npm run api:build` が成功した後に `node services/api/scripts/check-validation-deployment.mjs halolang-validation` を実行する。引数は認証済みAWSプロファイル名。省略時はローカル梱包のみ。既存の検証用SSO設定にあるアカウント番号を照合し、端末認証・冪等性・OpenAI・Play Integrityの4件について現在のバージョンを確認する。秘密値は取得しない。未登録時は終了コード1。値の形式や権限の正しさは別途確認する。
+
+出力は `services/api/build/validation/api.zip`。SAMの6ハンドラーと設定3ファイルを梱包し、ZIPとローカルテンプレートのSHA-256を表示する。S3への送信、テンプレートのCodeUri置換、変更セットの作成・実行は行わない。
+
 ## ローカル HTTPS 動作確認
 
 1. 有効期間 30 日のローカル証明書を生成します。
@@ -34,7 +42,7 @@
 
    `adb` が PATH にない場合は Android SDK の `platform-tools\adb.exe` を使ってください。指定するのは公開 CA 証明書であり、秘密鍵や API キーを渡してはいけません。Flutter の通信はこの CA で `localhost` の証明書を検証します。ローカル認証と開発 CA 信頼設定は Flutter debug ビルド限定です。release ビルドでは通常のシステム証明書検証を使います。
 
-4. ローカルから OpenAI を呼び出す場合は、API プロセスに `AI_PROVIDER_MODE=openai` と `OPENAI_API_KEY` を設定します。API キーをアプリ、`--dart-define`、またはコミット対象ファイルに含めないでください。`store: false` だけでは Zero Data Retention は保証されません。標準の不正利用監視ログは通常最大30日（例外あり）保持される場合があり、APIデータは明示的にオプトインしない限り学習に使われません。実ユーザーデータは、対象Project・Endpointの保持、学習利用、地域、契約条件を確認し、法務・セキュリティ承認を記録するまで送信しないでください。ZDRを利用する場合は別途適用条件を確認してください。
+4. `AI_PROVIDER_MODE=openai` と `OPENAI_API_KEY` を指定しても、現行の共通API runtimeはZDRの確認機構が未受入のため実送信を拒否し、ローカルのRealtime中継も無効です。通信未注入の `OpenAiClient` や旧検証通話の新規開始も拒否しますが、既存通話の停止要求は維持します。テスト用の明示的な通信注入と独自の組立てはこの拒否を迂回し得るため、実サービスへの使用は承認しないでください。API キーをアプリ、`--dart-define`、またはコミット対象ファイルに含めないでください。`store: false` だけでは Zero Data Retention は保証されません。対象Project・Endpoint・モデルの保持、学習利用、地域、契約条件を確認し、責任者の判断と送信前ゲートの受入まで実送信を保留します。
 
    開発用の OpenAI 通話 WebSocket 中継は旧方式のローカル検証専用です。v0.4 の Qwen 音声中継とは異なり、商用公開や Qwen の検証には使えません。
 
@@ -50,7 +58,7 @@
 
 ## Qwen Realtime 接続 PoC
 
-`services\api\scripts\qwen-poc.ts` は、検証専用の Qwen workspace に合成音声を1ターン送る独立した CLI です。既存の通話 API・Flutter に接続せず、サーバーは公開しません。Qwen の入力文字起こしを OpenAI Moderation で検査し、合格時だけ応答生成を要求します。応答テキストも OpenAI Moderation で検査しますが、音声は検査結果にかかわらず破棄し、再生・保存・表示しません。**安全性検査付き通話、音声中継、日次利用枠の実装ではなく、本番利用できません。**
+`services\api\scripts\qwen-poc.ts` は、検証専用の Qwen workspace に合成音声を1ターン送る独立した CLI です。**現在はZDRの確認機構が未受入のため接続関数が固定拒否し、以下の手順では送信できません。** 既存の通話 API・Flutter に接続せず、サーバーは公開しません。Qwen の入力文字起こしを OpenAI Moderation で検査し、合格時だけ応答生成を要求します。応答テキストも OpenAI Moderation で検査しますが、音声は検査結果にかかわらず破棄し、再生・保存・表示しません。**安全性検査付き通話、音声中継、日次利用枠の実装ではなく、本番利用できません。**
 
 実行すると外部 API の料金が発生する場合があります。検証環境・リージョン・保持条件・権限を確認し、承認された合成音声だけを使用してください。実ユーザーの音声や会話を送らないでください。`QWEN_POC_PCM_PATH` は WAV ではなくヘッダーなしの mono、16kHz、signed 16-bit little-endian PCM、10秒以内の検証ファイルです。声は [Qwen 公式一覧](https://www.alibabacloud.com/help/en/model-studio/omni-voice-list)から対象モデルで使えるものを指定します。
 
@@ -72,12 +80,17 @@ Remove-Item Env:\OPENAI_API_KEY
 
 ## Qwen 検証通話中継（検証ユーザー限定・PC 上）
 
+**現在は接続を固定拒否します。** PoCとこの中継の共通接続関数は、ワークスペースがZDR有効でも非対応モデルは通常保持となり得るため、対象モデル・文字起こし・機能の確認機構が受け入れられるまで接続しません。下記は再開後の参考手順であり、環境変数による解除手段ではありません。
+
+配布用サーバーの `createDistributionServer` も同じ理由で待受構築を拒否します。下位の中継や待受への直接注入は模擬試験用の構成能力であり、固定拒否の証明ではありません。実事業者の依存を注入した独自構成は利用しないでください。
+
 `services\api\scripts\qwen-validation-relay.ts` は、検証スタックの検証端末（`ValidationUnlimitedChatSubject` に設定した匿名端末 ID）だけが、debug アプリから Qwen と通話できるようにする中継です。`127.0.0.1` の HTTPS/WSS（`/v1/validation/qwen-call`）で待ち受け、実機とは USB の `adb reverse` で接続します。**商用の通話基盤（ECS/TLS・利用枠・課金連携）の代わりではなく、本番利用・公開には使えません。**
 
 - 端末は匿名端末アクセストークン（後述の `POST /v1/device/tokens` で取得）を `call.start` で送ります。中継は検証スタック（`halolang-validation-api`）の `DeviceTokenSecretArn` の鍵で署名・発行者・対象・期限を検証し、検証ユーザー以外を `CALL_NOT_AUTHORIZED` で拒否します。同時通話は1件までです。
 - Qwen のサーバー VAD で話し終わりを検出します。自動応答生成は無効化し、設定が確認できない場合は接続を拒否します。Qwen の入力文字起こしを OpenAI Moderation で検査し、合格するまで `response.create` を送りません。ミュートは送信停止と未確定音声の破棄だけを行います。
 - AI 応答音声全体を一時保持し、Qwen の応答テキストを OpenAI Moderation で検査します。合格した応答だけを一つの `call.response` として端末へ送るため、未承認音声を先行再生しません。入力・出力どちらの検査失敗・タイムアウトでも通話を停止し、未承認音声を解放しません。
 - `qwen_validation_input_timing` と `qwen_validation_response_timing` に、文字起こし、入力/出力Moderation、発話確定から初回音声・解放までの時間など数値だけを記録し、`%LOCALAPPDATA%\HaloLang\local-api\qwen-validation-relay.log` に追記します。会話本文・音声・token は保存・ログ出力しません。
+- 監視記録先は必須です。書込み失敗時は上流停止・未送信音声の破棄を行い、そのプロセス内で新規通話を拒否します。これは永続的な停止証跡やプロセス再起動後の手動復旧承認を実装するものではなく、配布前の運用受入が別途必要です。
 - 上限は通話10分、無操作90秒、応答60件です。実機検証は承認されたテスト音声に限定し、外部処理条件と費用を確認してください。これは性能・安全性・法務の商用合格を意味しません。
 
 起動（`setup-local-https.ps1` 実施済み、AWS プロファイル `halolang-validation`、Secrets Manager の `halolang-call-debugkey` に Qwen キーが必要）：
@@ -113,9 +126,54 @@ HaloLang はアカウントを持たず、アプリが生成した端末 ID（UU
 | `APPLE_APP_ATTEST_ENVIRONMENT` | `production`（既定）または `development`。開発署名のビルドは `development` |
 | `GOOGLE_PLAY_PACKAGE_NAME` | 任意。設定すると Android の Play Integrity 検証を有効にする |
 | `PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON` | `GOOGLE_PLAY_PACKAGE_NAME` 設定時は必須。Play Integrity API を呼べるサービスアカウントの JSON 鍵。Secrets Manager に置く |
-| `PLAY_INTEGRITY_CERT_DIGESTS` | 任意。許可するアプリ署名証明書の SHA-256 ダイジェスト（Play Integrity の `certificateSha256Digest` と同じ表記）をカンマ区切りで指定 |
+| `PLAY_INTEGRITY_CERT_DIGESTS` | 任意。許可するアプリ署名証明書の SHA-256 をカンマ区切りで指定。base64url、base64、64桁の16進数、コロン区切りの16進数に対応。不正な設定値は起動時に拒否 |
 
 `APPLE_APP_ID` と `GOOGLE_PLAY_PACKAGE_NAME` のどちらも設定されていない場合、Lambda は起動時に失敗します。
+
+### Androidクローズドテストで実AIを使う場合の確認順
+
+1. 配布対象のアプリIDと `GooglePlayPackageName` を照合します。`PlayIntegrityCertDigests` にはPlay配布用アプリ署名証明書のSHA-256を使います。アップロード鍵やデバッグ鍵を登録しません。`PlayIntegritySecretArn` はサービスアカウントJSON、アプリの `PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER` は対応するプロジェクト番号です。
+2. `DeviceTokenSecretArn` と `IdempotencySecretArn` には別々の鍵を、`OpenAiSecretArn` にはチャット用キーを指定します。各値はプレーンテキストです。Qwen検証中継用キーはこのSAMから参照しません。`ValidationUnlimitedChatSubject` は空欄のままにします。
+3. 無料チャットの `CalibratedFreeChatCost` は既定で `disabled` です。対象モデルに対応する承認済みの「モデル名:入力1バイト当たりのマイクロ円:出力1トークン当たりのマイクロ円:固定マイクロ円」が必要です。未設定やモデル不一致では見積りできず送信を停止します。
+4. [AWS移行準備と原価停止管理](../../docs/contracts/closed-test-2026-12-26.md)に沿って、環境分離・費用・復旧手順を確認し、変更セット作成と実行を別途承認します。空の原価管理表では機能が停止します。監視・通知・停止訓練後に承認した範囲のスイッチだけを変更します。
+5. 実接続の承認後、Play経由の新規導入端末でチャレンジ発行、端末トークン取得、チャットのSSE完了を順に確認します。失敗した段階、HTTP状態、エラーコードだけを記録し、会話本文、音声、認証情報は記録しません。
+
+### 配布用通話の検証構成（未承認・既定で無効）
+
+- `EnableClosedTestCallRoutes` は承認まで false を維持します。検証スタックの無料プラン、Playアプリ署名証明書、専用の `ClosedTestPermitSecretArn` が必要です。専用シークレットは `keyId`、`privateKeyPem`（Ed25519）、`leaseMs`、`stopMarginMs` のJSONです。実値はリポジトリ、端末、中継、ログへ含めません。設定不備でAPI起動が失敗するため、切替前に隔離環境で検証します。
+- 検証専用の原価管理表で `closedTestGrantKey(deviceId)` に `enabled: true` と有効期限 `expiresAtMs`（Unixミリ秒）を持つ端末だけが対象です。許可リストの更新は運用者側で行い、アプリには書き込み権を与えません。未登録・期限切れ・取消時は新規開始を拒否し、既存の停止と精算照会は維持します。
+- 同じ表の `closedTestPricingKey` に承認済みの `revision`、`microyenPerMinute`、`setupMicroyen`、`budget.dayMicroyen`、`budget.monthMicroyen` を設定します。欠落時は予約を拒否します。通話の原価枠はAWS全体の請求上限ではありません。
+- 中継では公開鍵の検証器と同じ検証用原価管理表、リース・停止余裕を `closedTestGuard` に渡し、返された `calls`、`verifier`、`entitlement` を使用します。開発用のPC中継は配布に使用しません。公開WSS、実上流、定期起動、メール実配送は未接続です。
+
+1. 専用のHTTPSサーバーに `attachDistributionListener(server, maxConnections, createDependencies)` を一度だけ登録します。承認した同時接続上限と接続ごとに独立した発話検出器・上流を渡します。TLSをサーバーまで維持し、経路は `/v1/calls/qwen` の完全一致、圧縮なし、受信上限65,536バイトです。認証情報は接続後の開始イベントのみで渡します。接続元の制限と過負荷対策は入口側にも必要です。
+2. HTTPSの許可発行側とWSSの検証側で、端末認証、署名検証鍵、原価管理表、利用権、停止判定を揃えます。切断後に原価未確定なら予約枠を保持します。
+3. 検証環境内の監視処理から、対象予約ごとに `QwenSettlementJob.run(device, reservationId)` を呼びます。信頼済みの照会処理には予約ID・通話ID・世代番号を渡します。確定していない場合は `null`、確定時は同じ識別情報と `final: true`、マイクロ円単位の原価、必要な日別内訳を返します。端末申告や見積額を使いません。
+4. `pending` は再照会、`manual` は切断証跡と月境界の手動照合、例外は監視側で失敗を記録して再試行します。照会期限は10秒です。承認した猶予後の未精算通知はメールだけを使用し、配送先で配送IDを重複排除します。精算済みでも未達の再送が完了するまで監視対象を残します。`settled` を受けてから対象を外します。
+5. 異常時は通話スイッチを停止し、新規受付を閉じて既存接続の切断・精算を追跡します。変更を戻しても原価管理表、未精算予約、未達通知を削除しません。再開は原因解消、予約照合、通知到達、責任者の承認後です。
+
+#### 12月28日 接続仕様と配備前の残件
+
+Android端末のHTTPS要求には匿名端末のBearer認証を使い、下表のPOST本文は空オブジェクトにします。通話権限の照会は購入状態を変更しません。
+
+| 経路 | 端末側の扱い |
+|---|---|
+| `GET /v1/calls/access` | `allowed: true` を確認。停止・拒否・判定不能なら開始しない |
+| `POST /v1/calls/start-permits` | `callId`、`startPermit`、`expiresAtMs` を取得。接続前に端末の保留記録を作る。許可発行だけでは原価枠を確保しない |
+| `/v1/calls/qwen`（WSS） | `call.start` でトークンと許可を渡す。`call.connected` まで音声を送らない。開始失敗時に同じ許可で再接続しない |
+| `POST /v1/calls/{callId}/stop`、`GET /v1/calls/{callId}/status` | 同じ端末・通話IDで照合。権限取消後も使用可能。`neverStarted`、`stoppedAndSettled` 以外は保留を維持し、未確認のまま新規通話を始めない |
+
+**検証用の通話精算**　Androidの `createGuardedQwenCall` は切断後に原価未確定または月境界保留になると、同じ取引で原価表の `COST_GUARD#QWEN_SETTLEMENT_OUTBOX` に投入待ちの記録を作ります。予約IDをソートキーとし、端末IDと版だけを保存します。切断証拠がなく停止中の予約や、導入前の既存予約は対象外です。既存分の照合が済むまで自動回収済みと扱いません。
+
+1. `npm run api:build:settlement` で `services/api/build/settlement/index.cjs` を生成します。APIのZIPとは別の配備物で、定期起動の入口は `index.handler` です。実環境には未登録です。
+1. 候補テンプレートは `npm run api:build:settlement:candidate` で定期処理と受信処理の両方を `build/settlement-candidate/` に出力し、`npm run api:check:settlement:candidate` でハンドラーとテンプレートをロード検査します。
+2. 定期処理には `COST_GUARD_TABLE` と専用標準キューの `QWEN_SETTLEMENT_QUEUE_URL` を指定します。権限は当該パーティションへのQuery・DeleteItemと専用キューへのSendMessageに限定します。受領IDを確認後、同じ版の投入待ち記録だけを削除します。送信失敗時は記録を残し、次回の定期処理で再送します。送信と削除の間の中断で同じ予約が届く場合があります。
+3. 消費側は `createQwenSettlementWorker(job)` を使用します。投入済みの予約はキューの再試行と隔離先で追跡します。消費側・隔離先・滞留警報を用意してから定期起動を有効にします。投入待ちに自動削除期限はありません。長期障害時の残件確認、端末IDの保持期間と削除方針を配備前に確定します。
+
+- 本文は `deviceId` と `reservationId` のUUIDのみです。端末にはキューの権限を与えません。精算後も既存の未達通知を回収できるよう、消費側の失敗は再試行します。
+- 部分失敗応答（`ReportBatchItemFailures`）を有効にし、照会・配送の各タイムアウトとDB処理時間、逐次処理件数に合わせて実行時間と可視性を設定します。失敗・手動照合・未確定は再試行し、上限を超えたら隔離キューで保持して担当者へ警報を送ります。滞留時間と隔離件数を監視し、期限切れ前に照合・再投入します。
+- 月境界の保留は保存済みの重要通知を配送し、月別時間を自動配賦しません。メール配送先で配送IDを重複排除します。端末IDと予約IDを含むキューと隔離先の保持・削除期間を5と確認し、監視ログには件数のみを記録します。
+- 新規変更セットの作成前に3とPlay証明書・パッケージを照合し、承認したチャット・通話だけに必要な専用シークレット参照、原価係数、停止設定、外部送信先を確認します。実AIを参照する旧レビュー版は実行しません。キュー、監視、WSS、実上流、確定原価の照会先、メール送信先は別途接続・試験が必要です。
+- 費用見積りは固定費に加え、チャット入出力、通話開始回数と分数、通信量、DB読書き、監視周期、キュー再試行、通知回数、ログ保持を含めます。単価・規模が未決のため総額は未確定です。切戻し時も回収担当を残し、通話停止後の未精算・未達を照合します。
 
 ## 商用チャット API
 

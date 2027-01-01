@@ -57,6 +57,31 @@ Future<void> _open(
   await tester.pumpAndSettle();
 }
 
+void _usePhoneInsets(WidgetTester tester) {
+  tester.view.padding = const FakeViewPadding();
+  tester.view.viewPadding = const FakeViewPadding();
+  addTearDown(tester.view.resetPadding);
+  addTearDown(tester.view.resetViewPadding);
+}
+
+Future<void> _scrollUntilVisible(
+  WidgetTester tester,
+  Finder target,
+  Finder scrollable,
+) async {
+  for (var i = 0; i < 50 && target.evaluate().isEmpty; i++) {
+    await tester.timedDrag(
+      scrollable,
+      const Offset(0, -160),
+      const Duration(milliseconds: 350),
+    );
+    await tester.pumpAndSettle();
+  }
+  expect(target, findsOneWidget);
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   tearDown(() {
     final binding = TestWidgetsFlutterBinding.instance;
@@ -168,6 +193,7 @@ void main() {
   });
 
   testWidgets('日本語で小さめのスマホのとき、ホーム・通話・案内画面が収まる', (tester) async {
+    _usePhoneInsets(tester);
     final overflow = <String>[];
     for (final route in [
       '/home',
@@ -199,7 +225,27 @@ void main() {
     expect(overflow, isEmpty);
   });
 
+  testWidgets('小画面と安全領域で通話プレビューの操作に到達できる', (tester) async {
+    _usePhoneInsets(tester);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+    tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+    await _open(tester, '/calling', size: const Size(360, 800));
+    final feedback = find.widgetWithText(FilterChip, '会話の振り返り');
+    await _scrollUntilVisible(
+      tester,
+      feedback,
+      find.descendant(
+        of: find.byType(MockCallingScreen),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(feedback.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('終了する').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('文字を拡大してキーボードを開いたとき、フォーム末尾までスクロールできる', (tester) async {
+    _usePhoneInsets(tester);
     addTearDown(tester.view.resetViewInsets);
     for (final route in ['/initial-settings', '/profile', '/contact']) {
       await _open(tester, route, size: const Size(320, 640), textScale: 1.5);
@@ -211,18 +257,16 @@ void main() {
         of: find.byType(MockPrimaryButton),
         matching: find.byType(FilledButton),
       );
-      await tester.scrollUntilVisible(
+      await _scrollUntilVisible(
+        tester,
         button,
-        150,
-        scrollable: find
+        find
             .descendant(
               of: find.byType(ListView),
               matching: find.byType(Scrollable),
             )
             .first,
       );
-      // scrollUntilVisible は最後のスクロール後に再描画しないため、配置を確定させる。
-      await tester.pumpAndSettle();
       expect(button.hitTestable(), findsOneWidget, reason: route);
       expect(MediaQuery.textScalerOf(tester.element(button)).scale(16), 24);
       expect(tester.takeException(), isNull, reason: route);
@@ -269,8 +313,18 @@ void main() {
   });
 
   testWidgets('ログインボタンはデータ管理の下にあり、ホームに設定注記を表示する', (tester) async {
+    _usePhoneInsets(tester);
     await _open(tester, '/settings');
-    await tester.scrollUntilVisible(find.text('ログイン'), 150);
+    await _scrollUntilVisible(
+      tester,
+      find.text('ログイン'),
+      find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(find.text('ログイン'), findsOneWidget);
 
     await _open(tester, '/home');
@@ -358,6 +412,7 @@ void main() {
   });
 
   testWidgets('小画面で文字を拡大してもチュートリアルの全ページを表示できる', (tester) async {
+    _usePhoneInsets(tester);
     await _open(
       tester,
       '/tutorial',
@@ -365,11 +420,17 @@ void main() {
       textScale: 1.5,
     );
     for (var page = 0; page < 4; page++) {
-      await tester.drag(find.byType(PageView), const Offset(0, -900));
-      await tester.pumpAndSettle();
+      for (var drag = 0; drag < 3; drag++) {
+        await tester.timedDrag(
+          find.byType(PageView),
+          const Offset(0, -200),
+          const Duration(milliseconds: 350),
+        );
+        await tester.pumpAndSettle();
+      }
       expect(tester.takeException(), isNull, reason: 'tutorial $page');
       if (page < 3) {
-        await tester.drag(find.byType(PageView), const Offset(-300, 0));
+        await tester.fling(find.byType(PageView), const Offset(-120, 0), 1000);
         await tester.pumpAndSettle();
       }
     }
@@ -377,6 +438,7 @@ void main() {
   });
 
   testWidgets('チュートリアル完了から初期設定とホームへ移動できる', (tester) async {
+    _usePhoneInsets(tester);
     await _open(tester, '/tutorial');
     expect(find.text('さっそく始める'), findsNothing);
     for (var i = 0; i < 3; i++) {
@@ -434,7 +496,18 @@ void main() {
   });
 
   testWidgets('モードフィルターは振り返りを除外し、送信操作はサンプルを増やさない', (tester) async {
+    _usePhoneInsets(tester);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+    tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
     await _open(tester, '/chats');
+    await _scrollUntilVisible(
+      tester,
+      find.text('会話の振り返り'),
+      find.descendant(
+        of: find.byType(MockChatListScreen),
+        matching: find.byType(Scrollable),
+      ),
+    );
     expect(find.text('会話の振り返り'), findsOneWidget);
     await tester.tap(find.widgetWithText(ChoiceChip, 'ビジネス会話'));
     await tester.pumpAndSettle();
@@ -449,6 +522,7 @@ void main() {
   });
 
   testWidgets('通話の戻る確認を取り消せて、振り返り後は通話元へ戻る', (tester) async {
+    _usePhoneInsets(tester);
     await _open(tester, '/home');
     await tester.tap(find.text('通話で話す'));
     await tester.pumpAndSettle();

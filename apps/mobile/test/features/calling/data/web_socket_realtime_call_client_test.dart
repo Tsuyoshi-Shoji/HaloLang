@@ -14,6 +14,8 @@ class _Channel extends Mock implements WebSocketChannel {}
 
 class _Sink extends Mock implements WebSocketSink {}
 
+class _DelayedProvider extends Mock implements AccessTokenProvider {}
+
 class _TokenProvider implements AccessTokenProvider {
   @override
   Future<String> accessToken() async => 'test-token';
@@ -23,6 +25,107 @@ class _TokenProvider implements AccessTokenProvider {
 }
 
 void main() {
+  const request = RealtimeCallRequest(
+    learningLanguage: LearningLanguage.en,
+    conversationMode: ConversationMode.daily,
+    voiceType: CallVoiceType.male,
+  );
+  for (final url in [
+    'ws://example.test',
+    'wss://example.test?invalid',
+    'wss://user@example.test',
+  ]) {
+    test('不正な通話接続先 $url を認証前に拒否する', () {
+      expect(
+        () => WebSocketRealtimeCallClient(
+          endpoint: Uri.parse(url),
+          authorizer: _TokenProvider(),
+          localCaBase64: '',
+        ),
+        throwsArgumentError,
+      );
+    });
+  }
+
+  test('認証中の終了後に古い認証が完了しても新しい接続を妨げない', () async {
+    final tokens = _DelayedProvider();
+    final first = Completer<String>();
+    final second = Completer<String>();
+    when(tokens.accessToken).thenAnswer((_) => first.future);
+    var attempts = 0;
+    final client = WebSocketRealtimeCallClient(
+      endpoint: Uri.parse('wss://localhost:8444/v1/validation/qwen-call'),
+      authorizer: tokens,
+      localCaBase64: '',
+      socketConnector: (_, {required localCaBase64}) {
+        attempts++;
+        throw StateError('接続不可');
+      },
+    );
+    final stale = expectLater(
+      client.connect(request),
+      throwsA(isA<RealtimeCallException>()),
+    );
+    await client.close();
+    when(tokens.accessToken).thenAnswer((_) => second.future);
+    final current = expectLater(
+      client.connect(request),
+      throwsA(isA<RealtimeCallException>()),
+    );
+    first.complete('first');
+    await stale;
+    expect(attempts, 0);
+    second.complete('second');
+    await current;
+    expect(attempts, 1);
+  });
+
+  for (final (code, expected) in [
+    ('RATE_LIMITED', RealtimeCallFailureKind.rateLimited),
+    ('CALL_BUSY', RealtimeCallFailureKind.callCapacity),
+    ('FEATURE_PAUSED', RealtimeCallFailureKind.featurePaused),
+    ('UNAUTHENTICATED', RealtimeCallFailureKind.sessionExpired),
+    ('CALL_MONTHLY_COST_LIMIT', RealtimeCallFailureKind.monthlyCostLimit),
+  ]) {
+    test('接続時の $code を区別し、認証失効時だけトークンを破棄する', () async {
+      final tokens = _DelayedProvider();
+      when(tokens.accessToken).thenAnswer((_) async => 'test-token');
+      final incoming = StreamController<Object?>();
+      final channel = _Channel();
+      final sink = _Sink();
+      when(() => channel.ready).thenAnswer((_) async {});
+      when(() => channel.stream).thenAnswer((_) => incoming.stream);
+      when(() => channel.sink).thenReturn(sink);
+      when(() => sink.close()).thenAnswer((_) async {});
+      when(() => sink.add(any())).thenAnswer((_) {
+        incoming.add(jsonEncode({'type': 'call.error', 'code': code}));
+      });
+      final client = WebSocketRealtimeCallClient(
+        endpoint: Uri.parse('wss://localhost:8444/v1/validation/qwen-call'),
+        authorizer: tokens,
+        localCaBase64: '',
+        socketConnector: (_, {required localCaBase64}) => channel,
+      );
+      await expectLater(
+        client.connect(request),
+        throwsA(
+          isA<RealtimeCallException>().having(
+            (error) => error.kind,
+            'kind',
+            expected,
+          ),
+        ),
+      );
+      if (code == 'UNAUTHENTICATED') {
+        verify(() => tokens.invalidate('test-token')).called(1);
+      } else {
+        verifyNever(() => tokens.invalidate(any()));
+      }
+      verify(() => sink.add(any())).called(1);
+      await incoming.close();
+    });
+  }
+
   for (final failure in ['切断', '受信エラー', '送信エラー']) {
     test('終了通知前の$failureでは停止を確認済みとしない', () async {
       final incoming = StreamController<Object?>();

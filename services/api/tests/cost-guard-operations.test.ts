@@ -372,10 +372,20 @@ describe('原価停止の閾値・監視・通知', () => {
     expect(await f.switches.read('sales')).toEqual(reopened);
   });
 
-  it('原価監視の5分喪失だけでは停止せず、重大通知を永続化する', async () => {
+  it('原価監視の5分喪失はAI機能を停止し、復旧根拠の検証実装まで解除しない', async () => {
     const f = await setup();
-    expect(await f.monitor.evaluate({ ...f.sample(), lastEvaluationAtMs: f.now - 300_000 })).toEqual([]);
-    expect((await f.switches.read('call')).state).toBe('on');
+    const result = await f.monitor.evaluate({ ...f.sample(), lastEvaluationAtMs: f.now - 300_000 });
+    expect(result.filter((item) => item.code === 'monitorLost')).toHaveLength(4);
+    for (const feature of ['chatFree', 'chatPaid', 'occupation', 'call'] as const) {
+      const stopped = await f.switches.read(feature);
+      expect(stopped).toMatchObject({ state: 'off', causes: [expect.objectContaining({ code: 'monitorLost' })] });
+      await expect(f.switches.changeManual(feature, 'on', 'off', stopped.revision, 'admin', 'recovery'))
+        .rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+      await expect(f.switches.changeManual(feature, 'off', 'off', stopped.revision, 'admin', 'maintenance'))
+        .rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    }
+    expect(await f.monitor.evaluate(f.sample())).toEqual([]);
+    expect((await new CostGuardSwitches(f.store, () => f.now).read('call')).state).toBe('off');
     await f.notifications.deliver('monitor:sample');
     expect(f.send).toHaveBeenCalledTimes(1);
     expect(f.send.mock.calls).toEqual(expect.arrayContaining([
@@ -392,9 +402,23 @@ describe('原価停止の閾値・監視・通知', () => {
     };
     await expect(f.monitor.evaluate(sample)).rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
     expect((await f.switches.read('call')).state).toBe('off');
-    await expect(f.monitor.evaluate(sample)).resolves.toMatchObject([{ feature: 'call', code: 'safetyFailure' }]);
+    await expect(f.monitor.evaluate(sample)).resolves.toEqual(expect.arrayContaining([
+      expect.objectContaining({ feature: 'call', code: 'safetyFailure' }),
+      expect.objectContaining({ feature: 'call', code: 'monitorLost' }),
+    ]));
     await f.notifications.deliver('monitor:sample');
     expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('監視喪失の停止保存が一部失敗した場合、他を停止して再試行で補う', async () => {
+    const f = await setup();
+    vi.spyOn(f.switches, 'stop').mockRejectedValueOnce(new Error('store unavailable'));
+    const sample = { ...f.sample(), lastEvaluationAtMs: f.now - 300_000 };
+    await expect(f.monitor.evaluate(sample)).rejects.toMatchObject({ code: 'TEMPORARILY_UNAVAILABLE' });
+    expect((await f.switches.read('call')).state).toBe('off');
+    expect((await f.switches.read('chatFree')).state).toBe('on');
+    await expect(f.monitor.evaluate(sample)).resolves.toHaveLength(4);
+    expect((await f.switches.read('chatFree')).state).toBe('off');
   });
 
   it('一部の停止保存が失敗しても他の停止を試み、再送で不足分を補う', async () => {

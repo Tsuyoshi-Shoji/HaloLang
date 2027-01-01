@@ -33,6 +33,7 @@ class CallCubit extends Cubit<CallState> {
     this.historyDeletionCoordinator,
     this.usesOnDeviceSpeech = false,
     this.usesQwenValidation = false,
+    this.usesClosedTestCalls = false,
   }) : super(const CallState()) {
     historyDeletionCoordinator?.register(
       this,
@@ -58,6 +59,7 @@ class CallCubit extends Cubit<CallState> {
 
   final bool usesOnDeviceSpeech;
   final bool usesQwenValidation;
+  final bool usesClosedTestCalls;
 
   final RealtimeCallClient _client;
   final LoadProfileUseCase _loadProfile;
@@ -110,6 +112,7 @@ class CallCubit extends Cubit<CallState> {
   bool get requiresStoredConsent =>
       usesOnDeviceSpeech ||
       usesQwenValidation ||
+      usesClosedTestCalls ||
       _client is ManualCallMicrophoneLifecycle;
 
   Future<Result<bool>> hasCurrentConsent() async {

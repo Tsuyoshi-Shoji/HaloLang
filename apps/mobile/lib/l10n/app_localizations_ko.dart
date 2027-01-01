@@ -9,6 +9,10 @@ class AppLocalizationsKo extends AppLocalizations {
   AppLocalizationsKo([String locale = 'ko']) : super(locale);
 
   @override
+  String get supportEmailInstructions =>
+      '문의나 개인정보 요청 방법에 대한 상담은 아래 이메일로 일본어로 보내 주세요. 대화 내용, 음성, 구매 증빙, 요청 코드, 기기 ID, 비밀번호, 인증 정보는 보내지 마세요. 이메일 발송만으로는 본인 확인이나 삭제가 완료되지 않습니다.';
+
+  @override
   String get privacyRequestTitle => '문의 및 개인정보 요청';
 
   @override
@@ -576,10 +580,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get mockDeleteConversation => '이 대화 삭제';
 
   @override
-  String get chatDeleteConfirmation => '이 대화와 대화에 포함된 모든 메시지가 삭제됩니다.';
+  String get chatDeleteConfirmation =>
+      '이 대화와 메시지 및 모든 날짜의 채팅·통화 일일 회고가 전부 삭제됩니다. 다른 대화의 회고도 삭제됩니다.';
 
   @override
-  String get chatDeleteFailed => '대화를 삭제하지 못했습니다.';
+  String get chatDeleteFailed =>
+      '삭제를 완료하지 못했습니다. 앱을 다시 열어 확인하고 대화가 남아 있으면 다시 삭제해 주세요.';
 
   @override
   String get chatDataSharingTitle => '채팅 내용 전송 안내';
@@ -656,6 +662,10 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get videoCallQwenValidationNotice =>
       '검증용 통화입니다. 마이크가 켜져 있는 동안 음성이 PC의 검증용 중계를 거쳐 Alibaba Cloud Model Studio(Qwen Realtime, 싱가포르)로 전송되며 발화 종료를 자동 감지합니다. 음소거하면 음성 전송이 중지됩니다. Qwen의 입력 전사를 OpenAI Moderation으로 검사하며, 통과한 경우에만 답변을 생성합니다. AI 답변 텍스트도 재생 전에 검사하고, 통과한 전체 답변 음성만 재생합니다. HaloLang 중계는 음성과 대화 내용을 저장하지 않습니다(각 서비스의 취급은 각 사의 조건을 따릅니다). 동의는 이 기기에 저장되며, 중요한 내용이 변경되면 다시 확인합니다.';
+
+  @override
+  String get videoCallClosedTestNotice =>
+      '비공개 테스트 통화입니다. 마이크가 켜져 있으면 HaloLang 중계를 통해 Alibaba Cloud Model Studio(Qwen Realtime, 싱가포르)로 음성을 보냅니다. OpenAI Moderation으로 입력 전사와 AI 응답을 검사하고 통과한 응답만 재생합니다. 음소거하면 음성 전송이 중지됩니다. 동의와 통화 기록은 기기에 저장됩니다.';
 
   @override
   String get videoCallOnDeviceNotice =>
@@ -919,7 +929,8 @@ class AppLocalizationsKo extends AppLocalizations {
       'AI 답변을 생성하기 위해 HaloLang은 메시지와 대화 맥락을 OpenAI로 보냅니다. 다음 답변에 사용할 최근 대화 맥락은 HaloLang 서버에 일정 기간 저장됩니다. 동의는 기기에 저장되며 안내 내용이 중요하게 변경되면 다시 확인합니다.';
 
   @override
-  String get chatServerDeleteConfirmation => '이 기기와 서버에서 이 대화와 메시지를 삭제합니다.';
+  String get chatServerDeleteConfirmation =>
+      '이 기기와 서버에서 이 대화와 메시지를 삭제하고, 모든 날짜의 채팅·통화 일일 회고도 전부 삭제합니다. 다른 대화의 회고도 삭제됩니다.';
 
   @override
   String get chatHistorySavedOnServer =>
@@ -1410,7 +1421,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get learningRecordsDescription =>
-      'Standard / Premium의 직업별 시나리오 채팅에서 연습한 장면, 어휘, 피드백 힌트 횟수를 기록합니다. Free 플랜에서는 새로 기록되지 않지만 기존 기록은 보고 삭제할 수 있습니다. 회화 본문은 저장하지 않습니다. 기록은 마지막 사용 후 1년이 지나면 자동으로 삭제됩니다. 채팅 기록을 삭제해도 학습 기록은 삭제되지 않으므로 여기에서 삭제해 주세요. 계정을 삭제하면 학습 기록도 삭제됩니다.';
+      'Standard / Premium의 직업별 시나리오 채팅에서 연습한 장면, 어휘, 피드백 힌트 횟수를 기록합니다. Free 플랜에서는 새로 기록되지 않지만 기존 기록은 보고 삭제할 수 있습니다. 회화 본문은 저장하지 않습니다. 기록은 마지막 사용 후 180일이 지나면 자동으로 삭제됩니다. 채팅 기록을 삭제해도 학습 기록은 삭제되지 않으므로 여기에서 삭제해 주세요.';
 
   @override
   String get learningRecordsEmpty =>
@@ -1512,6 +1523,10 @@ class AppLocalizationsKo extends AppLocalizations {
       'HaloLang의 AI 대화 기능은 입력한 내용을 외부 AI 서비스로 보내 처리합니다. HaloLang은 보낸 내용을 학습이나 품질 개선에 사용하지 않습니다. 외부 AI 서비스의 처리 방식은 개인정보 처리방침을 확인하세요.';
 
   @override
+  String get externalAiConsentSessionNotice =>
+      '동의한 후에도 앱이 다시 시작되면 동의 여부를 다시 확인합니다.';
+
+  @override
   String get externalAiConsentChatTitle => '채팅';
 
   @override
@@ -1560,6 +1575,45 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get externalAiConsentOpen => '외부 AI 처리 설명 확인';
+
+  @override
+  String get settingExternalAiConsent => '외부 AI 처리 동의';
+
+  @override
+  String get externalAiConsentSettingsTitle => '외부 AI 처리 동의';
+
+  @override
+  String get externalAiConsentSettingsDescription =>
+      '이 화면에서 외부 AI 처리 동의를 확인하거나 철회할 수 있습니다. 철회하면 채팅, 통화, 돌아보기 등의 향후 외부 AI 전송이 중단됩니다. 이미 전송된 내용은 회수되지 않을 수 있습니다. 기기 내 대화 기록과 돌아보기 결과는 이용자가 삭제하거나 보존 기간이 만료될 때까지 유지됩니다.';
+
+  @override
+  String get externalAiConsentStatusHeading => '현재 동의 상태';
+
+  @override
+  String get externalAiConsentStatusAccepted => '동의함';
+
+  @override
+  String get externalAiConsentStatusDeclined => '동의하지 않음';
+
+  @override
+  String get externalAiConsentStatusNotAnswered => '응답하지 않음';
+
+  @override
+  String get externalAiConsentStatusReconsentRequired =>
+      '외부 AI 처리에 대한 동의 여부를 다시 확인해 주세요.';
+
+  @override
+  String get externalAiConsentSettingsLoadFailed =>
+      '동의 상태를 확인할 수 없습니다. 다시 시도해 주세요. 상태를 확인할 수 없으면 외부 AI 전송은 허용되지 않습니다.';
+
+  @override
+  String get externalAiConsentSettingsRetry => '상태 다시 확인';
+
+  @override
+  String get externalAiConsentWithdraw => '외부 AI 처리 동의 철회';
+
+  @override
+  String get externalAiConsentWithdrawn => '동의를 철회했습니다. 향후 외부 AI 전송이 중단됩니다.';
 
   @override
   String get chatExternalAiConsentRequired => '채팅을 사용하려면 외부 AI 처리에 동의해야 합니다.';

@@ -26,6 +26,7 @@ import 'package:halolang/features/setting/presentation/bloc/entitlement_cubit.da
 import 'package:halolang/features/setting/presentation/bloc/call_preferences_cubit.dart';
 import 'package:halolang/features/setting/presentation/bloc/profile_cubit.dart';
 import 'package:halolang/features/setting/data/external_contact_form.dart';
+import 'package:halolang/features/setting/presentation/pages/support_email_screen.dart';
 import 'package:halolang/features/setting/presentation/pages/privacy_request_screen.dart';
 import 'package:halolang/features/occupation_learning/domain/occupation_learning.dart';
 import 'package:halolang/features/occupation_learning/presentation/bloc/learning_records_cubit.dart';
@@ -35,6 +36,7 @@ import 'package:halolang/features/setting/domain/store_subscriptions.dart';
 import 'package:halolang/features/setting/application/fetch_entitlement_use_case.dart';
 import 'package:halolang/features/setting/presentation/pages/profile_screen.dart';
 import 'package:halolang/features/setting/presentation/pages/setting_screen.dart';
+import 'package:halolang/features/setting/presentation/pages/external_ai_consent_settings_screen.dart';
 import 'package:halolang/features/setting/presentation/pages/subscription_screen.dart';
 import 'package:halolang/features/feedback/domain/conversation_feedback.dart';
 import 'package:halolang/features/feedback/presentation/pages/feedback_screen.dart';
@@ -70,6 +72,11 @@ String startupLocation(StartupState state) => switch (state) {
     StartupStep.home => '/home',
   },
 };
+
+const _supportEmail = String.fromEnvironment('PUBLIC_SUPPORT_EMAIL');
+bool get _showSupportEmail =>
+    const bool.fromEnvironment('PUBLIC_SUPPORT_EMAIL_VERIFIED') &&
+    SupportEmailScreen.isValid(_supportEmail);
 
 GoRouter createAppRouter(GetIt dependencies, StartupBloc startup) => GoRouter(
   initialLocation: '/splash',
@@ -205,7 +212,9 @@ GoRouter createAppRouter(GetIt dependencies, StartupBloc startup) => GoRouter(
         ],
         child: SettingScreen(
           deleteChatHistory: dependencies<DeleteChatHistoryUseCase>(),
-          showContact: dependencies.isRegistered<PrivacyRequestGateway>(),
+          showContact:
+              _showSupportEmail ||
+              dependencies.isRegistered<PrivacyRequestGateway>(),
           showLearningRecords: dependencies
               .isRegistered<OccupationLearningRepository>(),
           showCalls: _canCall(dependencies),
@@ -220,7 +229,12 @@ GoRouter createAppRouter(GetIt dependencies, StartupBloc startup) => GoRouter(
           child: const LearningRecordsScreen(),
         ),
       ),
-    if (dependencies.isRegistered<PrivacyRequestGateway>())
+    if (_showSupportEmail)
+      GoRoute(
+        path: '/setting/contact',
+        builder: (context, state) => SupportEmailScreen(email: _supportEmail),
+      )
+    else if (dependencies.isRegistered<PrivacyRequestGateway>())
       GoRoute(
         path: '/setting/contact',
         builder: (context, state) {
@@ -287,6 +301,13 @@ GoRouter createAppRouter(GetIt dependencies, StartupBloc startup) => GoRouter(
       builder: (context, state) => BlocProvider(
         create: (_) => dependencies<TermsCubit>(),
         child: const TermsScreen(readOnly: true),
+      ),
+    ),
+    GoRoute(
+      path: '/setting/external-ai-consent',
+      builder: (context, state) => BlocProvider(
+        create: (_) => dependencies<ExternalAiConsentCubit>()..loadStatus(),
+        child: const ExternalAiConsentSettingsScreen(),
       ),
     ),
     GoRoute(

@@ -49,12 +49,33 @@ beforeEach(() => {
   wait.mockResolvedValue(undefined);
 });
 
-async function api() {
+async function api(startEnabled = true) {
   return createValidationCallApi({
+    allowedSubject: owner, repository: repo, provider,
+    config: await loadPersonaConfig(), startMonitor, wait, startEnabled,
+  });
+}
+
+it('開始無効時は予約・上流開始せず既存通話の停止は許可する', async () => {
+  const handler = await api(false);
+  expect((await handler.handle(request)).statusCode).toBe(403);
+  expect((await handler.handle({ ...request, method: 'GET', path: '/v1/validation/call-access' })).statusCode).toBe(403);
+  expect(repo.reserve).not.toHaveBeenCalled();
+  expect(provider.createCall).not.toHaveBeenCalled();
+  call = { ...call, phase: 'monitoring', providerCallId: 'rtc_test' };
+  expect((await handler.handle({ ...request, path: `/v1/calls/sessions/${id}/end` })).statusCode).toBe(202);
+  expect(provider.hangup).toHaveBeenCalledWith('rtc_test');
+});
+
+it('開始設定が未指定なら新規通話を拒否する', async () => {
+  const handler = createValidationCallApi({
     allowedSubject: owner, repository: repo, provider,
     config: await loadPersonaConfig(), startMonitor, wait,
   });
-}
+  expect((await handler.handle(request)).statusCode).toBe(403);
+  expect(repo.reserve).not.toHaveBeenCalled();
+  expect(provider.createCall).not.toHaveBeenCalled();
+});
 
 it('認可された利用者には監視確立後にだけSDPを返す', async () => {
   const result = await (await api()).handle(request);

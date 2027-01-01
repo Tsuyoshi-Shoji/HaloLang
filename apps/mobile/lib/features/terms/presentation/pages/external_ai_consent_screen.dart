@@ -68,6 +68,8 @@ class ExternalAiConsentScreen extends StatelessWidget {
                               ),
                               const SizedBox(height: 12),
                               Text(l10n.externalAiConsentIntro),
+                              const SizedBox(height: 12),
+                              Text(l10n.externalAiConsentSessionNotice),
                               SectionTitle(l10n.externalAiConsentChatTitle),
                               Text(l10n.externalAiConsentChatBody),
                               SectionTitle(l10n.externalAiConsentCallTitle),

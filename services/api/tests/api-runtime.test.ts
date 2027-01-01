@@ -1,9 +1,65 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { createApiRuntime } from '../src/integrations/api-runtime.js';
 import { createContactApi, type ContactStore } from '../src/handlers/contact-api.js';
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+function configureClosedTest() {
+  const settings = {
+    CHAT_ENV: 'production', AWS_LAMBDA_FUNCTION_NAME: 'halolang-validation-api-chat-api',
+    AI_PROVIDER_MODE: 'openai', OPENAI_API_KEY: 'unused', AWS_REGION: 'ap-northeast-1',
+    IDEMPOTENCY_HMAC_SECRET: 'test-only-fingerprint-key'.repeat(2),
+    DEVICE_TOKEN_SECRET: 'test-only-device-token-secret-0123456789',
+    DYNAMODB_TABLE: 'test', COST_GUARD_TABLE: 'test-guard',
+    CLOSED_TEST_CALL_ROUTES: 'false', CLOSED_TEST_FREE_PLAN: 'true',
+    GOOGLE_PLAY_PACKAGE_NAME: 'app.halolang.mobile', CALIBRATED_FREE_CHAT_COST: 'mock:1:1:0',
+    PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON: JSON.stringify({ client_email: 'example', private_key: 'unused' }),
+    PLAY_INTEGRITY_CERT_DIGESTS: 'ab'.repeat(32), CLOSED_TEST_PERMIT_SECRET: '',
+  };
+  for (const [key, value] of Object.entries(settings)) vi.stubEnv(key, value);
+}
+
+it('検証用Lambdaは端末証明と専用設定がそろった場合に通話APIを構築する', async () => {
+  configureClosedTest();
+  await expect(createApiRuntime()).resolves.toBeDefined();
+  vi.stubEnv('CLOSED_TEST_CALL_ROUTES', 'true');
+  vi.stubEnv('CLOSED_TEST_PERMIT_SECRET', 'invalid');
+  vi.stubEnv('PLAY_INTEGRITY_CERT_DIGESTS', ' , ');
+  await expect(createApiRuntime()).rejects.toThrow('検証環境');
+  vi.stubEnv('PLAY_INTEGRITY_CERT_DIGESTS', 'ab'.repeat(32));
+  await expect(createApiRuntime()).rejects.toThrow('開始許可設定');
+  const { privateKey } = generateKeyPairSync('ed25519');
+  vi.stubEnv('CLOSED_TEST_PERMIT_SECRET', JSON.stringify({
+    keyId: 'test', privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    leaseMs: 30_000, stopMarginMs: 1000,
+  }));
+  await expect(createApiRuntime()).resolves.toBeDefined();
+  vi.stubEnv('AWS_LAMBDA_FUNCTION_NAME', 'production-chat-api');
+  await expect(createApiRuntime()).rejects.toThrow('検証環境');
+});
+
+it.each([
+  ['AWS_LAMBDA_FUNCTION_NAME', 'production-chat-api'],
+  ['CALIBRATED_FREE_CHAT_COST', 'disabled'],
+  ['CALIBRATED_CALL_COST', 'mock:1:1:0'],
+  ['PLAY_INTEGRITY_CERT_DIGESTS', ''],
+])('通話なしの無料検証でも %s が不正なら通常構成に移行せず起動を拒否する', async (key, value) => {
+  configureClosedTest();
+  vi.stubEnv(key, value);
+  await expect(createApiRuntime()).rejects.toThrow('検証環境');
+});
+
+it('開始許可の依存がない構成で配布用通話経路を有効化できない', async () => {
+  vi.stubEnv('CHAT_ENV', 'local');
+  vi.stubEnv('AWS_LAMBDA_FUNCTION_NAME', undefined);
+  vi.stubEnv('AI_PROVIDER_MODE', 'mock');
+  vi.stubEnv('CLOSED_TEST_CALL_ROUTES', 'true');
+  await expect(createApiRuntime()).rejects.toThrow('配布用通話');
+});
 
 it('問い合わせの実ハンドラーはローカルでのみ注入でき、既定では無効', async () => {
   vi.stubEnv('CHAT_ENV', 'local');
@@ -77,6 +133,33 @@ it('does not enable the Realtime relay for mock mode even with a provider key', 
   const runtime = await createApiRuntime();
 
   expect(runtime.realtimeCall).toBeUndefined();
+});
+
+it('実AIの保持条件が未確認の間はキーがあっても送信も通話中継も許可しない', async () => {
+  vi.stubEnv('CHAT_ENV', 'local');
+  vi.stubEnv('AWS_LAMBDA_FUNCTION_NAME', undefined);
+  vi.stubEnv('AI_PROVIDER_MODE', 'openai');
+  vi.stubEnv('OPENAI_API_KEY', 'unused-test-key');
+  const fetcher = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetcher);
+
+  const runtime = await createApiRuntime();
+  await expect(runtime.api.moderate(['synthetic'])).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+  });
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(runtime.realtimeCall).toBeUndefined();
+});
+
+it('配布候補のAPIでも保持条件が未確認ならModerationを送信しない', async () => {
+  configureClosedTest();
+  const fetcher = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetcher);
+  const runtime = await createApiRuntime();
+  await expect(runtime.api.moderate(['synthetic'])).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+  });
+  expect(fetcher).not.toHaveBeenCalled();
 });
 
 it('プラン変更期限は未設定を許容し、不正な設定を拒否する', async () => {

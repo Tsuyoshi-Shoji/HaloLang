@@ -132,6 +132,10 @@ void main() {
           path: '/setting/subscription',
           builder: (_, _) => const Scaffold(body: Text('plan destination')),
         ),
+        GoRoute(
+          path: '/setting/external-ai-consent',
+          builder: (_, _) => const Scaffold(body: Text('consent destination')),
+        ),
       ],
     );
     addTearDown(router.dispose);
@@ -170,6 +174,15 @@ void main() {
     await tester.tap(plan);
     await tester.pumpAndSettle();
     expect(find.text('plan destination'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    final consent = find.widgetWithText(ListTile, '外部AI処理の同意');
+    await tester.scrollUntilVisible(consent, 150);
+    await tester.drag(find.byType(ListView), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    await tester.tap(consent);
+    await tester.pumpAndSettle();
+    expect(find.text('consent destination'), findsOneWidget);
     router.pop();
     await tester.pumpAndSettle();
     final name = find.byKey(const ValueKey('setting-profile-card'));

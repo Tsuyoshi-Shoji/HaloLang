@@ -8,8 +8,12 @@ void main() {
   testWidgets('低い画面でも閲覧専用の文書領域は空き領域を使い全文をスクロールできる', (tester) async {
     tester.view.physicalSize = const Size(400, 640);
     tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding();
+    tester.view.viewPadding = const FakeViewPadding();
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,

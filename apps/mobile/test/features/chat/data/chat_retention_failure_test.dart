@@ -69,19 +69,26 @@ void main() {
       throw StateError('delete failed');
     });
     when(
-      () => database.deleteConversation(any()),
-    ).thenAnswer((_) async => true);
+      () => database.deleteIndividualHistoryAndDailyFeedback(any()),
+    ).thenAnswer((_) async {});
+    when(
+      () => database.persistIndividualHistoryDeletion(any()),
+    ).thenAnswer((_) async {});
     final repository = DriftChatSessionRepository(database, clock: () => now);
     final retention = repository.deleteExpired(now);
     final failure = expectLater(retention, throwsStateError);
     await started.future;
     final removal = repository.removeConversation('id');
+    verify(() => database.beginIndividualHistoryDeletion('id')).called(1);
+    verify(() => database.persistIndividualHistoryDeletion('id')).called(1);
     await Future<void>.delayed(Duration.zero);
-    verifyNever(() => database.deleteConversation(any()));
+    verifyNever(() => database.deleteIndividualHistoryAndDailyFeedback(any()));
     release.complete();
     await failure;
     await removal;
-    verify(() => database.deleteConversation('id')).called(1);
+    verify(
+      () => database.deleteIndividualHistoryAndDailyFeedback('id'),
+    ).called(1);
     await repository.close();
   });
 }

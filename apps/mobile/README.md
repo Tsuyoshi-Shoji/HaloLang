@@ -6,11 +6,11 @@
 flutter run
 ```
 
-通常の `lib\main.dart` は、スプラッシュ → チュートリアル4ページ → 規約同意 → 初期設定 → ホームを表示する。
+通常の `lib\main.dart` は、スプラッシュ → チュートリアル4ページ → 規約同意 → 外部AI処理への回答 → 初期設定 → ホームを表示する。
 完了状態は端末へ保存し、再起動時は最初の未完了ステップから再開する。読み込み・保存に失敗した場合は先へ進まず、再試行を案内する。
 状態管理は Bloc / Cubit、DI は get_it。表示名と設定は端末内のアプリ DB（drift）に保存し、ネットワーク送信や起動時の権限要求は行わない。
 
-- `assets\legal\` の4言語の規約・プライバシー説明は未承認の開発草案。旧版に同意済みでも再同意が必要。本体の release 起動は同梱版と正式承認版が一致しない限り、理由だけを表示し認証・購入等を開始しない。公開前に運営者、公開 URL、問い合わせ・アプリ外削除窓口、保持・削除期間、外部処理・未成年者向け条件を確定し、全言語の法務承認を得る。承認済みの文書に差し替え、新しい `currentLegalVersion` とその `approvedLegalVersion` を記録する。
+- `assets\legal\` の4言語の規約・プライバシー説明は正式版候補 `1.0.0` で、未承認・未発効。`approvedLegalVersion` は `null` のまま維持し、運営者の法務自己確認、本番の外部事業者・処理地域、問い合わせ・請求運用、ストア条件の確認後に公開を承認する。本体の release 起動は同梱版と承認版が一致しない限り、理由だけを表示し認証・購入等を開始しない。確認・承認前に正式版として公開しない。
 - 利用者アカウントはない。API は匿名端末 ID と短期トークン（App Attest / Play Integrity で端末を確認して発行）で呼び出し、外部 AI によるチャット処理とストア購入の検証を行う。会話履歴はサーバーに保存せず、端末から送る。接続・利用権が未確認の状態を無料または購入済みとみなさない。通話は機能提供後、音声処理への本人同意とマイクの許可を別途必要とする。
 
 ### 端末内のデータ保存
@@ -21,7 +21,7 @@ flutter run
 | アプリ DB（`app.sqlite`） | プロフィール・設定・同意記録・学習記録 | なし（鍵の復元方式が未確定のため初版は平文） | 対象 |
 | セキュアストレージ | 会話 DB の鍵、匿名端末 ID、App Attest の鍵 ID | OS の Keychain / Keystore | 対象外（Android は sharedpref を除外、iOS は this_device） |
 
-- 会話は最終更新から90日、学習記録は最終利用から1年を超えると、起動時と日付が変わった後の復帰時に自動削除する。
+- 会話は最終更新から90日ちょうどまでは保持し、それを超えると削除対象になる。学習記録は最終利用から180日ちょうどで表示対象外・削除対象になる。期限切れデータの削除は起動時と日付が変わった後の復帰時に行う。
 - SQLCipher が使えない場合、会話 DB は開かず平文で保存しない（その起動中の会話はメモリのみ）。
 - 旧版でセキュアストレージに保存していた設定・プロフィールは、初回起動時にアプリ DB へ移して旧領域から削除する。
 - Android の端末 ID は Block Store（クラウドバックアップなし）に保存し、使えない場合はセキュアストレージを使う。Keychain はアンインストール後も残ることがあり、再インストールをデータ削除として扱わない。
@@ -33,7 +33,9 @@ flutter run
 
 ## 通話の検証状況
 
-現行設計は端末内の音声認識・合成とテキスト通話 API を使用する。通話 API は端末トークン方式への作り直し中のため、現在は通話を利用不可として表示する。旧 WebRTC・音声中継の設定では通話や販売を有効にしない。Android デバッグ検証には、承認済みの署名付きモデル一式、検証 API の設定、利用権と原価保護の設定が必要。モデルは未同梱であり、実音声や認証済み結合は未確認。詳細と公開前の条件は `docs/architecture/016_on_device_voice_implementation.md` を参照。
+配布候補では、自前の中継を経由する Qwen Realtime 通話を準備している。公開 HTTPS・WSS、端末認証、外部AI同意、通話固有の確認、マイク権限、開始許可、保留復旧の条件が必要で、未承認・未受入の間は有効化しない。商用通話と販売は停止したままとする。配布候補の確認は `android\closed-test.md` と `integration_test\closed-test.md` を参照する。
+
+以下の端末内音声認識・合成とテキスト通話 API は、別のデバッグ検証用であり、配布候補の代替ではない。Android デバッグ検証には、承認済みの署名付きモデル一式、検証 API の設定、利用権と原価保護の設定が必要。モデルは未同梱であり、実音声や認証済み結合は未確認。詳細は `docs\architecture\016_on_device_voice_implementation.md` を参照。
 
 ### Qwen 安全性・性能検証（debug 専用）
 
@@ -127,8 +129,20 @@ Google Play App Signing に登録したアップロード鍵を、承認済み�
 鍵とパスワードはコミットせず、シンボルはリポジトリ外に保管する。環境変数を設定したシェルで、`apps\mobile` から次を実行する。
 
 ```powershell
-flutter build appbundle --release --obfuscate --split-debug-info="<リポジトリ外のシンボル保存先>"
+flutter build appbundle --release --obfuscate --split-debug-info="<リポジトリ外のシンボル保存先>" `
+  "--dart-define=API_BASE_URL=<検証APIのHTTPS URL>" `
+  "--dart-define=PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER=<プロジェクト番号>"
 ```
+
+Android の `preReleaseBuild` は署名と接続設定を検査する。接続設定だけを署名鍵なしで確認するには、次の例の合成値を検証環境の公開設定に置き換える。形式検査のため通信は行わない。
+
+```powershell
+$settings = 'API_BASE_URL=https://api.example.org', 'PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER=123456789'
+$encoded = ($settings | ForEach-Object { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_)) }) -join ','
+.\android\gradlew.bat -p android :app:validateReleaseConnection "-Pdart-defines=$encoded" --offline
+```
+
+Play 配布後の端末認証には、検証 API の `GooglePlayPackageName=app.halolang.mobile`、`PlayIntegritySecretArn`、`PlayIntegrityCertDigests` を照合する。ダイジェストには Play のアプリ署名証明書を使う。アップロード鍵は AAB 提出用。実機試験では USB を外し、初回トークン取得、チャット応答、再起動後の利用を確認する。法務承認前の release は起動を制限し、Qwen 検証中継は debug 専用。
 
 ### 初回の準備（鍵の作成・AAB の作成・アップロードは、それぞれ責任者の承認後に行う）
 

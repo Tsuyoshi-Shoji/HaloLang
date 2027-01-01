@@ -123,6 +123,22 @@ void main() {
             createdAt: now.millisecondsSinceEpoch,
           ),
         );
+    final oldPersistentGeneration = await database.readFeedbackGeneration();
+    await database.saveDailyFeedback(
+      '2026-06-01',
+      'chat',
+      '{}',
+      now,
+      expectedPersistentGeneration: oldPersistentGeneration,
+    );
+    await database.saveDailyFeedback(
+      '2026-05-01',
+      'call',
+      '{}',
+      now,
+      expectedPersistentGeneration: oldPersistentGeneration,
+    );
+    final oldGeneration = database.historyGeneration;
 
     expect(await repository.removeConversation('a'), isTrue);
 
@@ -133,18 +149,85 @@ void main() {
     );
     final messages = await database.select(database.messages).get();
     expect(messages.map((message) => message.conversationId).toSet(), {'b'});
+    expect(await database.select(database.dailyFeedbacks).get(), isEmpty);
+    await expectLater(
+      database.saveDailyFeedback(
+        '2026-06-01',
+        'chat',
+        '{}',
+        now,
+        expectedHistoryGeneration: oldGeneration,
+        expectedPersistentGeneration: oldPersistentGeneration,
+      ),
+      throwsStateError,
+    );
+    repository.saveConversation(_conversation('a', updatedAt: now));
+    await repository.flush();
+    expect(repository.findConversation('a'), isNull);
+  });
+
+  test('削除途中の失敗は保留され、再開時に日次と会話を削除する', () async {
+    repository.saveConversation(_conversation('a', updatedAt: now));
+    await repository.flush();
+    await database.saveDailyFeedback(
+      '2026-06-01',
+      'chat',
+      '{}',
+      now,
+      expectedPersistentGeneration: await database.readFeedbackGeneration(),
+    );
+    await database.customStatement('''
+      CREATE TRIGGER reject_daily_delete BEFORE DELETE ON daily_feedbacks
+      BEGIN SELECT RAISE(FAIL, 'injected'); END
+    ''');
+
+    await expectLater(
+      repository.removeConversation('a'),
+      throwsA(isA<ChatApiException>()),
+    );
+    expect(repository.findConversation('a'), isNull);
+    await expectLater(database.loadDailyFeedbacks('2026-06'), throwsStateError);
+    expect(
+      await database
+          .customSelect(
+            'SELECT conversation_id FROM pending_individual_history_deletions',
+          )
+          .get(),
+      hasLength(1),
+    );
+    await database.customStatement('DROP TRIGGER reject_daily_delete');
+    await database.resumeIndividualHistoryDeletions();
+
+    expect(await database.loadConversations(), isEmpty);
+    expect(await database.loadDailyFeedbacks('2026-06'), isEmpty);
   });
 
   test('全件削除で DB の会話をすべて削除する', () async {
     repository
       ..saveConversation(_conversation('a', updatedAt: now))
       ..saveConversation(_conversation('b', updatedAt: now));
+    final generation = await database.readFeedbackGeneration();
+    await database.saveDailyFeedback(
+      '2026-06-01',
+      'chat',
+      '{}',
+      now,
+      expectedPersistentGeneration: generation,
+    );
+    await database.saveDailyFeedback(
+      '2026-06-01',
+      'call',
+      '{}',
+      now,
+      expectedPersistentGeneration: generation,
+    );
 
     await repository.removeAllConversations();
 
     expect(repository.getConversations(), isEmpty);
     expect((await reopen()).getConversations(), isEmpty);
     expect(await database.select(database.messages).get(), isEmpty);
+    expect(await database.select(database.dailyFeedbacks).get(), isEmpty);
   });
 
   test('全件削除のとき、DB の削除後に鍵を交換する', () async {
@@ -188,6 +271,12 @@ void main() {
     const retention = Duration(days: 90);
     repository
       ..saveConversation(
+        _conversation(
+          'recent',
+          updatedAt: now.subtract(retention - const Duration(milliseconds: 1)),
+        ),
+      )
+      ..saveConversation(
         _conversation('kept', updatedAt: now.subtract(retention)),
       )
       ..saveConversation(
@@ -199,7 +288,8 @@ void main() {
 
     await repository.deleteExpired(now);
 
-    expect(repository.getConversations().map((c) => c.id), ['kept']);
-    expect((await reopen()).getConversations().map((c) => c.id), ['kept']);
+    final kept = unorderedEquals(['recent', 'kept']);
+    expect(repository.getConversations().map((c) => c.id), kept);
+    expect((await reopen()).getConversations().map((c) => c.id), kept);
   });
 }

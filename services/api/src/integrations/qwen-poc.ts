@@ -1,5 +1,4 @@
 import { performance } from 'node:perf_hooks';
-import { WebSocket } from 'ws';
 
 const MODEL = 'qwen3.8-omni-flash-realtime';
 const SAMPLE_BYTES_PER_SECOND = 32_000;
@@ -45,13 +44,9 @@ export function qwenProbeEndpoint(workspace: string, region: string): string {
 }
 
 export function connectQwenProbe(workspace: string, region: string, apiKey: string): QwenProbeSocket {
-  const endpoint = qwenProbeEndpoint(workspace, region);
+  qwenProbeEndpoint(workspace, region);
   if (!apiKey || /[\r\n]/.test(apiKey)) throw new QwenPocError('Qwen API キーが不正です。');
-  return new WebSocket(endpoint, {
-    headers: { Authorization: `Bearer ${apiKey}` },
-    handshakeTimeout: 10_000,
-    maxPayload: 2 * 1024 * 1024,
-  });
+  throw new QwenPocError('対象モデルとワークスペースのZDR確認が未受入のため接続できません。');
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {

@@ -14,6 +14,17 @@ afterEach(async () => {
   server = undefined;
 });
 
+it.each([true, false])('既定の監視接続を拒否して停止を要求する（停止受付=%s）', async (accepted) => {
+  const moderate = vi.fn().mockResolvedValue(false);
+  const hangup = accepted ? vi.fn().mockResolvedValue(undefined) : vi.fn().mockRejectedValue(new Error('test'));
+  const sideband = new RealtimeSideband('test-only', moderate, hangup);
+  await expect(sideband.open('rtc_test', 10_000)).rejects.toThrow(
+    accepted ? '通話監視に接続できません' : '停止の受付も確認できません',
+  );
+  expect(hangup).toHaveBeenCalledWith('rtc_test');
+  expect(moderate).not.toHaveBeenCalled();
+});
+
 async function setup(
   moderate: (texts: readonly string[]) => Promise<boolean>,
   hangup: (callId: string) => Promise<void>,

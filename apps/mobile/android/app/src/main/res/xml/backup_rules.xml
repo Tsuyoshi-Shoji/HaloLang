@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Android 11 以前の自動バックアップ。
-  - アプリ DB（files/app.sqlite: プロフィール・設定・学習記録）はバックアップ対象にする。
-  - 会話 DB は noBackupFilesDir（no_backup）に置くため OS が自動で除外する。
+  - アプリ DB（files/app.sqlite: プロフィール・設定）はバックアップ対象にする。
+    旧学習記録は照合済みコピー後に同DBから削除・ページ整理する。既存バックアップは消えない。
+  - 会話 DB と学習記録専用 DB は noBackupFilesDir（no_backup）に置き、OS が除外する。
   - flutter_secure_storage（会話 DB の暗号鍵・端末 ID・App Attest 鍵 ID）は sharedpref に
     保存され、Keystore の鍵は移行できないため除外する。
 -->

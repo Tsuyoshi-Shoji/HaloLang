@@ -232,6 +232,10 @@ class ChatCubit extends Cubit<ChatState> {
       if (removed && !isClosed) _showConversationUnavailable();
       return removed;
     } on ChatApiException {
+      if (!isClosed &&
+          _sessions.findConversation(state.conversationId) == null) {
+        _showConversationUnavailable();
+      }
       return false;
     } finally {
       _isDeleting = false;

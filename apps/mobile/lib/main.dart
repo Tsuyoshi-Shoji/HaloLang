@@ -13,7 +13,12 @@ Future<void> main() async {
   final localStores =
       kReleaseMode && currentLegalVersion != approvedLegalVersion
       ? null
-      : await openLocalStores();
+      : await openLocalStores(
+          enableClosedTestCalls:
+              kReleaseMode &&
+              defaultTargetPlatform == TargetPlatform.android &&
+              const bool.fromEnvironment('ENABLE_CLOSED_TEST_CALLS'),
+        );
   runApp(buildStartupApp(localStores: localStores));
 }
 

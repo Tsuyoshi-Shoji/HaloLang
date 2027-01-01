@@ -50,7 +50,7 @@ export interface QwenValidationRelayOptions {
   moderateInput(transcript: string): Promise<boolean>;
   /** 応答の最初の音声が届いた時点で呼ぶ。signal の中断で検査も中断する。 */
   startInspection(input: { readonly signal: AbortSignal }): QwenValidationInspectionSession;
-  log?(event: Record<string, string | number | boolean>): void;
+  log(event: Record<string, string | number | boolean>): void;
   readonly maxCallMs?: number;
   readonly idleMs?: number;
   readonly startTimeoutMs?: number;
@@ -73,6 +73,7 @@ const VOICES: Readonly<Record<QwenValidationVoice, string>> = {
 
 export class QwenValidationRelay {
   private active: RelaySession | undefined;
+  private monitoringFailed = false;
 
   constructor(private readonly options: QwenValidationRelayOptions) {}
 
@@ -81,6 +82,11 @@ export class QwenValidationRelay {
   }
 
   handle(client: QwenValidationClientSocket): void {
+    if (this.monitoringFailed) {
+      sendJson(client, { type: 'call.error', code: 'SERVICE_UNAVAILABLE' });
+      client.close(1008);
+      return;
+    }
     if (this.active) {
       // 検証環境では同時に1通話だけを許可し、利用量を抑える。
       sendJson(client, { type: 'call.error', code: 'CALL_BUSY' });
@@ -89,7 +95,7 @@ export class QwenValidationRelay {
     }
     const session = new RelaySession(client, this.options, () => {
       if (this.active === session) this.active = undefined;
-    });
+    }, () => { this.monitoringFailed = true; });
     this.active = session;
   }
 }
@@ -153,6 +159,7 @@ class RelaySession {
     private readonly client: QwenValidationClientSocket,
     private readonly options: QwenValidationRelayOptions,
     private readonly release: () => void,
+    private readonly onMonitoringFailure: () => void,
   ) {
     this.startTimer = setTimeout(() => this.fail('CALL_NOT_AUTHORIZED'), options.startTimeoutMs ?? 15_000);
     client.on('message', (data, isBinary) => this.handleClient(data, isBinary));
@@ -216,6 +223,10 @@ class RelaySession {
       if (this.state !== 'authorizing') return;
       if (allowed !== true) {
         this.fail('CALL_NOT_AUTHORIZED');
+        return;
+      }
+      if (!this.log({ event: 'qwen_validation_call_authorized' })) {
+        this.fail('SERVICE_UNAVAILABLE');
         return;
       }
       this.connectUpstream();
@@ -384,7 +395,10 @@ class RelaySession {
       }
       if (flagged) {
         this.blockedResponses += 1;
-        this.logInputTiming('blocked');
+        if (!this.logInputTiming('blocked')) {
+          this.fail('SERVICE_UNAVAILABLE');
+          return;
+        }
         sendJson(this.client, { type: 'call.safety_blocked' });
         this.shutdown('safety_blocked', true);
         return;
@@ -411,12 +425,12 @@ class RelaySession {
     this.inputModerationMs = undefined;
   }
 
-  private logInputTiming(outcome: string): void {
+  private logInputTiming(outcome: string): boolean {
     const now = Date.now();
     const startedAt = this.inputTurnStartedAt;
     const transcriptAt = this.inputTranscriptAt;
-    if (startedAt === undefined || transcriptAt === undefined) return;
-    this.log({
+    if (startedAt === undefined || transcriptAt === undefined) return false;
+    return this.log({
       event: 'qwen_validation_input_timing',
       outcome,
       transcriptionMs: transcriptAt - startedAt,
@@ -433,8 +447,11 @@ class RelaySession {
     const maxCallMs = this.options.maxCallMs ?? 10 * 60 * 1000;
     this.callTimer = setTimeout(() => this.shutdown('time_limit', true), maxCallMs);
     this.resetIdleTimer();
+    if (!this.log({ event: 'qwen_validation_call_started' })) {
+      this.fail('SERVICE_UNAVAILABLE');
+      return;
+    }
     sendJson(this.client, { type: 'call.connected', maxDurationSeconds: Math.floor(maxCallMs / 1000) });
-    this.log({ event: 'qwen_validation_call_started' });
   }
 
   private handleResponseEvent(event: Record<string, unknown>): void {
@@ -622,19 +639,11 @@ class RelaySession {
       sendJson(this.client, { type: 'call.safety_blocked' });
       this.shutdown('safety_blocked', true);
       return;
-    } else {
-      this.releasedResponses += 1;
-      sendJson(this.client, {
-        type: 'call.response',
-        sequence: this.releasedResponses,
-        audio: audio.toString('base64'),
-        transcript,
-      });
     }
     const now = Date.now();
     const timing: Record<string, string | number | boolean> = {
       event: 'qwen_validation_response_timing',
-      outcome: inspection.flagged ? 'blocked' : 'released',
+      outcome: 'release_pending',
       audioMs: Math.round(audio.length / 48),
       generationMs: response.firstAudioAt === undefined ? -1 : doneAt - response.firstAudioAt,
       inspectionAfterDoneMs: now - doneAt,
@@ -649,7 +658,17 @@ class RelaySession {
     for (const [key, value] of Object.entries(inspection.timingsMs ?? {})) {
       timing[`inspection_${key}`] = value;
     }
-    this.log(timing);
+    if (!this.log(timing)) {
+      this.fail('SERVICE_UNAVAILABLE');
+      return;
+    }
+    this.releasedResponses += 1;
+    sendJson(this.client, {
+      type: 'call.response',
+      sequence: this.releasedResponses,
+      audio: audio.toString('base64'),
+      transcript,
+    });
     this.inputTurnState = 'awaiting_resume';
   }
 
@@ -735,11 +754,13 @@ class RelaySession {
     this.release();
   }
 
-  private log(event: Record<string, string | number | boolean>): void {
+  private log(event: Record<string, string | number | boolean>): boolean {
     try {
-      this.options.log?.(event);
+      this.options.log(event);
+      return true;
     } catch {
-      // ログ失敗で通話制御を止めない。
+      this.onMonitoringFailure();
+      return false;
     }
   }
 }

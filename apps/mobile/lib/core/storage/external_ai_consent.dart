@@ -44,7 +44,7 @@ enum ExternalAiConsentStatus {
   /// 現行版の告知を拒否した。外部 AI を使う機能は利用できない。
   declined,
 
-  /// 旧版への回答しかない（重要な変更があった）。再同意が必要。
+  /// 告知の変更やアプリのプロセス再起動により、再同意が必要。
   reconsentRequired,
 }
 
@@ -78,20 +78,24 @@ class ExternalAiConsent implements ExternalAiSendGate {
   final SettingsStore _store;
 
   Future<Result<ExternalAiConsentStatus>> status() async {
-    final result = await _store.read(storageKey);
-    return switch (result) {
-      Success(value: null || '') => const Success(
-        ExternalAiConsentStatus.notAnswered,
-      ),
-      Success(value: noticeVersion) => const Success(
-        ExternalAiConsentStatus.accepted,
-      ),
-      Success(value: _declinedValue) => const Success(
-        ExternalAiConsentStatus.declined,
-      ),
-      Success() => const Success(ExternalAiConsentStatus.reconsentRequired),
-      Failure(kind: final kind) => Failure(kind),
-    };
+    try {
+      final result = await _store.read(storageKey);
+      return switch (result) {
+        Success(value: null || '') => const Success(
+          ExternalAiConsentStatus.notAnswered,
+        ),
+        Success(value: noticeVersion) => const Success(
+          ExternalAiConsentStatus.accepted,
+        ),
+        Success(value: _declinedValue) => const Success(
+          ExternalAiConsentStatus.declined,
+        ),
+        Success() => const Success(ExternalAiConsentStatus.reconsentRequired),
+        Failure(kind: final kind) => Failure(kind),
+      };
+    } on Object {
+      return const Failure(FailureKind.storage);
+    }
   }
 
   Future<Result<bool>> hasCurrentConsent() async {
@@ -118,14 +122,27 @@ class ExternalAiConsent implements ExternalAiSendGate {
   }
 
   /// 利用者が現行の告知を確認し、明示的に同意した後に呼ぶ。
-  Future<Result<void>> acceptCurrentNotice() =>
-      _store.write(storageKey, noticeVersion);
+  Future<Result<void>> acceptCurrentNotice() => _writeAndConfirm(noticeVersion);
 
   /// 利用者が現行の告知を拒否したときに呼ぶ。以前の同意も無効になる。
   ///
   /// 保存に失敗した場合でも、呼び出し側は送信を許可しない。
   Future<Result<void>> declineCurrentNotice() =>
-      _store.write(storageKey, _declinedValue);
+      _writeAndConfirm(_declinedValue);
+
+  Future<Result<void>> _writeAndConfirm(String value) async {
+    try {
+      final result = await _store.write(storageKey, value);
+      if (result case Failure<void>(kind: final kind)) return Failure(kind);
+      return switch (await _store.read(storageKey)) {
+        Success(value: final saved) when saved == value => const Success(null),
+        Failure(kind: final kind) => Failure(kind),
+        _ => const Failure(FailureKind.storage),
+      };
+    } on Object {
+      return const Failure(FailureKind.storage);
+    }
+  }
 
   static const _declinedValue = '$_declinedPrefix$noticeVersion';
 }

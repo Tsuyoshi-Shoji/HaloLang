@@ -1,9 +1,13 @@
 import 'dart:async';
 
+import 'package:halolang/features/chat/domain/ai_chat_client.dart';
 import 'package:halolang/features/chat/domain/chat_conversation.dart';
 import 'package:halolang/features/chat/domain/chat_session_repository.dart';
 
 class InMemoryChatSessionRepository implements ChatSessionRepository {
+  InMemoryChatSessionRepository({this.persistentHistoryUnavailable = false});
+
+  final bool persistentHistoryUnavailable;
   final _conversations = <String, ChatConversation>{};
   final _changes = StreamController<List<ChatConversation>>.broadcast(
     sync: true,
@@ -57,10 +61,21 @@ class InMemoryChatSessionRepository implements ChatSessionRepository {
       findConversation(id);
 
   @override
-  Future<bool> removeConversation(String id) async => deleteConversation(id);
+  Future<bool> removeConversation(String id) async {
+    final removed = deleteConversation(id);
+    if (persistentHistoryUnavailable) {
+      throw const ChatApiException(ChatFailureKind.unknown);
+    }
+    return removed;
+  }
 
   @override
-  Future<void> removeAllConversations() async => deleteAllConversations();
+  Future<void> removeAllConversations() async {
+    deleteAllConversations();
+    if (persistentHistoryUnavailable) {
+      throw const ChatApiException(ChatFailureKind.unknown);
+    }
+  }
 
   @override
   Stream<List<ChatConversation>> watchConversations() => _changes.stream;

@@ -514,6 +514,7 @@ describe('chat API', () => {
         ) => Promise<void>,
         readSalesOpen?: () => Promise<boolean | undefined>,
         assertAllowed: (feature: string) => Promise<void> = async () => {},
+        closedTestFreePlan = false,
       ) {
         const provider = new FakeAiProvider();
         const repository = new MemoryChatRepository();
@@ -526,6 +527,7 @@ describe('chat API', () => {
           idempotencySecret: 'test-only-fingerprint-key'.repeat(2),
           commercial: {
             costGuardSwitches: { assertAllowed },
+            closedTestFreePlan,
             ...(validationUnlimitedChatSubject ? { validationUnlimitedChatSubject } : {}),
             ...(testOverhead !== null && { freeChatCost: {
               model: 'gpt-6-luna', inputMicroyenPerByte: 1, outputMicroyenPerToken: 1, overheadMicroyen: testOverhead,
@@ -556,6 +558,21 @@ describe('chat API', () => {
         }));
         return { api, provider, repository };
       }
+
+      it('無料検証は明示設定と原価設定のある認証済みAndroidに限定し購入経路を開かない', async () => {
+        const request = (platform: 'ios' | 'android', path = '/v1/billing/entitlement') =>
+          makeRequest(null, { method: 'GET', path, headers: { Authorization: bearer(firstUser, platform) } });
+        const { api } = await setup(5, undefined, undefined, undefined, undefined, undefined, true);
+        const result = await api.handle(request('android'));
+        expect(result.statusCode).toBe(200);
+        expect(JSON.parse(await bodyText(result.body))).toEqual({ plan: 'free' });
+        expect((await api.handle(request('ios'))).statusCode).not.toBe(200);
+        expect((await api.handle(request('android', '/v1/billing/catalog'))).statusCode).not.toBe(200);
+        expect((await api.handle(makeRequest(null, { method: 'GET', path: '/v1/billing/entitlement' }))).statusCode).not.toBe(200);
+        expect((await (await setup()).api.handle(request('android'))).statusCode).not.toBe(200);
+        const missing = await setup(null, undefined, undefined, undefined, undefined, undefined, true);
+        expect((await missing.api.handle(request('android'))).statusCode).not.toBe(200);
+      });
 
       it('通話の公開前は商品を返さず、購入済みの本人の復元と利用権照会を維持する', async () => {
         const { api } = await setup(5, () => 'standard');

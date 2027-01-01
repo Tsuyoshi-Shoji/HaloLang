@@ -31,6 +31,9 @@ class LearningRecords extends Table {
 
 /// アプリ DB（app.sqlite）。OS バックアップの対象。
 ///
+/// 学習記録は旧版の移行元としてのみ残す。新規の記録は同じスキーマを使う
+/// バックアップ除外先の learning_records.sqlite に保存する。
+///
 /// 段階1では暗号化しない。バックアップ復元先の端末で鍵を復元する方式が
 /// 未確定のため（端末内 Keychain / Keystore の鍵はバックアップ・移行されない）。
 /// 会話本文はここに保存しないこと（会話は `ConversationDatabase`）。
